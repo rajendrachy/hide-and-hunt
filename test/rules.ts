@@ -119,6 +119,23 @@ for (const id of MAP_IDS) {
   assert.equal(g.map.id, id);
 }
 console.log('maps: passed');
+// prep gate: survivors cannot enter the house during prep, can enter once playing starts
+{
+  const g = new Game();
+  const s = g.add('s1', 'S1', 'runner');
+  g.add('s2', 'S2', 'medic');
+  g.start(() => 0.5);
+  const surv = g.list.find(p => p.role === 'survivor') ?? s;
+  surv.x = -19; surv.z = 0;
+  g.setInput(surv.id, { mx: 1, sprint: true });
+  run(g, 2);
+  assert.ok(surv.x <= -18.3, 'survivor blocked outside house during prep');
+  run(g, CFG.prep);
+  assert.equal(g.phase, 'playing');
+  g.setInput(surv.id, { mx: 1, sprint: true });
+  run(g, 1);
+  assert.ok(surv.x > -17, 'survivor enters house once prep ends');
+}
 // 40% hunter catching capacity & survivor higher running capacity
 {
   assert.ok(CFG.sprint > CFG.hunterSprint, 'survivor sprints faster than hunter');

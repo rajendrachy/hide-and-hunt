@@ -393,7 +393,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       <div className="centre">
         {toast && <p className="toast">{toast}</p>}
         {me.advice && <p className="advice-alert">⚠ Hunter near! {adviceArrow}{me.advice}</p>}
-        {view.phase === 'prep' && <p className="banner">{hunter ? 'Wait 30s for survivors to plan outside' : 'Plan together outside! Enter & complete all 5 missions'}</p>}
+        {view.phase === 'prep' && <p className="banner">{hunter ? 'Wait 30s for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>}
         {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}
         {me.rooted && <p className="banner alert">Caught in a bear trap!</p>}
         {me.ability && <span className="badge">{ability} active · {me.abilityLeft}s</span>}

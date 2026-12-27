@@ -280,7 +280,7 @@ export class Game {
         ? sprintSpd + (adrenaline ? 1 : 0) + rescueHaste
         : walkSpd + rescueHaste;
       const boost = hunter && this.frenzy ? CFG.frenzyBoost : 0;
-      step(p, p.input.mx, p.input.mz, frozen ? 0 : speed + boost, dt, this.doorOpen, this.map);
+      step(p, p.input.mx, p.input.mz, frozen ? 0 : speed + boost, dt, this.doorOpen, this.map, this.phase === 'prep');
       if (hunter && p.x < -17.6) p.x = -17.6; // Keep hunter inside the house; outside yard is survivor safe zone
       if (pulse && sprinting) this.noise(p);
       if (hunter) this.hunterUse(p, pressed); else this.survivorUse(p, pressed, dt, moving);

@@ -1,4 +1,4 @@
-import { MapDef, exitDoor, BOUNDS } from './map';
+import { MapDef, Box, exitDoor, BOUNDS } from './map';
 
 export const R = 0.4;
 export const CFG = {
@@ -12,8 +12,10 @@ export { CHARS } from './chars';
 export type Move = { x: number; z: number; y: number; vy: number };
 export type Input = { mx: number; mz: number; sprint: boolean; yaw: number; seq: number; use: boolean };
 
+export const westGate: Box = { x: -18, z: 0, w: 0.4, d: 5, h: 3 };
+
 /** Movement used by both the server (authoritative) and the client (prediction). */
-export function step(p: Move, mx: number, mz: number, speed: number, dt: number, doorOpen: boolean, map: MapDef) {
+export function step(p: Move, mx: number, mz: number, speed: number, dt: number, doorOpen: boolean, map: MapDef, prep = false) {
   const len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
   p.x += mx * speed * dt;
@@ -22,7 +24,7 @@ export function step(p: Move, mx: number, mz: number, speed: number, dt: number,
     p.vy -= 14 * dt; p.y += p.vy * dt;
     if (p.y <= 0) { p.y = 0; p.vy = 0; }
   }
-  const boxes = [...map.walls, ...(p.y > 0.35 ? [] : map.furniture), ...(doorOpen ? [] : [exitDoor])];
+  const boxes = [...map.walls, ...(p.y > 0.35 ? [] : map.furniture), ...(doorOpen ? [] : [exitDoor]), ...(prep ? [westGate] : [])];
   for (const b of boxes) {
     const nx = Math.max(b.x - b.w / 2, Math.min(p.x, b.x + b.w / 2));
     const nz = Math.max(b.z - b.d / 2, Math.min(p.z, b.z + b.d / 2));

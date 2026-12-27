@@ -69,10 +69,12 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   };
   const floor = new THREE.PlaneGeometry(52, 30, 72, 45); floor.rotateX(-Math.PI / 2); floor.translate(-3, 0, 0);
   staticMesh([bake(floor, map)], texture(...theme.floor, 'planks'));
-  // West Entrance Gate frame (from outside safe yard into the hunter's house)
+  // West Entrance Gate frame + glowing Prep Barrier (blocks entry during 30s Prep)
   const gateMat = mat(0x2d3a2c);
   for (const z of [-2.65, 2.65]) add(new THREE.Mesh(own(new THREE.BoxGeometry(0.55, 3.2, 0.3)), gateMat)).position.set(-18, 1.6, z);
   add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 0.35, 5.6)), gateMat)).position.set(-18, 3.15, 0);
+  const prepBarrier = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.18, 3.0, 5.0)), mat(0xf0b35a, { transparent: true, opacity: 0.42, fog: false })));
+  prepBarrier.position.set(-18, 1.5, 0);
   staticMesh(walls.map(b => bake(boxGeo(b), map)), texture(...theme.wall, map.id === 'forest' ? 'planks' : 'paper'));
   staticMesh(furniture.map(b => bake(boxGeo(b), map, 1.1)), texture(...theme.prop, 'planks'));
   // Detailed wardrobes (cabinet body + crown trim + double-door divider)
@@ -423,7 +425,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
         ? (hunter ? CFG.hunterSprint : CFG.sprint) + (adrenaline ? 1 : 0) + rescueHaste
         : (hunter ? CFG.hunterWalk : CFG.walk) + rescueHaste;
       if (hunter && v.frenzy) speed += CFG.frenzyBoost;
-      step(me, mx, mz, speed, dt, v.open, map);
+      step(me, mx, mz, speed, dt, v.open, map, v.phase === 'prep');
     }
     sendClock += dt;
     if (sendClock >= 0.05) {
@@ -447,6 +449,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     fog.far = THREE.MathUtils.lerp(fog.far, far, dt * (v.blackout ? 8 : 2));
     fog.color.setHex(v.frenzy ? 0x1c0408 : theme.sky); (scene.background as THREE.Color).copy(fog.color);
     door.position.y = THREE.MathUtils.lerp(door.position.y, v.open ? 3.2 : 0, dt * 2);
+    prepBarrier.visible = v.phase === 'prep';
     if (v.open !== lastOpenSign) { lastOpenSign = v.open; drawSign(v.open); }
     v.gens.forEach((g, i) => {
       gens[i].lightMat.color.setHex(g >= 1 ? 0x3ddc84 : g > 0 ? 0xffb020 : 0xff3b30);
