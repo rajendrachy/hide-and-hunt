@@ -38,7 +38,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
 
   const [caption, setCaption] = useState('');
   const [toast, setToast] = useState('');
-  const prevState = useRef<{ keys: number; gens: number; open: boolean; lives: number; pct: number; item: string } | null>(null);
+  const prevState = useRef<{ keys: number; gens: number; fuse: boolean; totem: boolean; evidence: boolean; open: boolean; lives: number; pct: number; item: string } | null>(null);
   const lastSpokenMilestone = useRef(0);
   const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 10);
   const [tip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
@@ -48,16 +48,22 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   }, [view.phase]);
   useEffect(() => {
     const gensDone = view.gens.filter(x => x >= 1).length;
+    const fuseDone = view.fuse >= 1;
+    const totemDone = view.totem >= 1;
     const p = prevState.current;
-    prevState.current = { keys: view.keyCount, gens: gensDone, open: view.open, lives: view.me.lives, pct: view.workPct, item: view.me.item };
+    prevState.current = { keys: view.keyCount, gens: gensDone, fuse: fuseDone, totem: totemDone, evidence: view.evidence, open: view.open, lives: view.me.lives, pct: view.workPct, item: view.me.item };
     if (!p || view.phase !== 'playing') return;
 
     const milestone = [100, 75, 50, 25].find(m => view.workPct >= m && lastSpokenMilestone.current < m);
     if (milestone) {
       lastSpokenMilestone.current = milestone;
-      const next = view.open
-        ? 'Escape outside!'
-        : `${Math.max(0, 3 - view.keyCount)} keys, ${Math.max(0, 3 - gensDone)} generators`;
+      const nextList: string[] = [];
+      if (view.keyCount < 3) nextList.push(`${3 - view.keyCount} keys`);
+      if (gensDone < 3) nextList.push(`${3 - gensDone} generators`);
+      if (!fuseDone) nextList.push('Fuse Box');
+      if (!totemDone) nextList.push('Hunter Totem');
+      if (!view.evidence) nextList.push('Evidence File');
+      const next = view.open ? 'Go outside the house!' : (nextList[0] ?? 'Go outside!');
       const spoken = progressLine(milestone, next, set.current.lang);
       setToast(`${milestone}% Work Done!`);
       if (set.current.voice) speak(spoken, 1.05, 1.02, set.current.lang);
@@ -70,13 +76,16 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     else if (p.item && !view.me.item && view.me.invuln) msg = 'Protected! Your gear blocked the hit!';
     else if (view.me.solo && view.me.lives < p.lives && view.me.lives > 0) msg = `Narrow escape! ${view.me.lives} ${view.me.lives === 1 ? 'life' : 'lives'} left — run & hide!`;
     else if (view.open && !p.open) msg = '100% DONE! Go outside the house to win!';
+    else if (fuseDone && !p.fuse) msg = 'Security Fuse Box unlocked!';
+    else if (totemDone && !p.totem) msg = 'Hunter Totem destroyed!';
+    else if (view.evidence && !p.evidence) msg = 'Secret Evidence grabbed!';
     else if (gensDone > p.gens) msg = `Generator powered! (${gensDone}/3)`;
     else if (view.keyCount > p.keys) msg = `Key caught! (${Math.min(view.keyCount, 3)}/3)`;
     if (!msg) return;
     setToast(msg);
     const t = setTimeout(() => setToast(''), 3200);
     return () => clearTimeout(t);
-  }, [view.keyCount, view.open, view.phase, view.gens, view.me.lives, view.me.solo, view.workPct, view.me.item, view.me.invuln]);
+  }, [view.keyCount, view.open, view.phase, view.gens, view.fuse, view.totem, view.evidence, view.me.lives, view.me.solo, view.workPct, view.me.item, view.me.invuln]);
   useEffect(() => {
     let timer = 0;
     const off = room.onMessage('say', ({ id, line }: { id: string; line: LineId }) => {
@@ -233,11 +242,17 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   } else {
     const parts: string[] = [];
     if (keysLeft > 0) parts.push(`${keysLeft} key${keysLeft > 1 ? 's' : ''}`);
-    if (gensLeft > 0) parts.push(`${gensLeft} generator${gensLeft > 1 ? 's' : ''}`);
-    mission = parts.length ? `Left: ${parts.join(' & ')}` : 'Head to the East Exit!';
+    if (gensLeft > 0) parts.push(`${gensLeft} gen${gensLeft > 1 ? 's' : ''}`);
+    if (view.fuse < 1) parts.push('Fuse Box');
+    if (view.totem < 1) parts.push('Totem');
+    if (!view.evidence) parts.push('Evidence');
+    mission = parts.length ? `Left: ${parts.slice(0, 2).join(', ')}${parts.length > 2 ? ` +${parts.length - 2}` : ''}` : 'Go outside the house to win!';
     const candidates: { x: number; z: number; label: string }[] = [];
     if (keysLeft > 0) view.keys.forEach(([x, z]) => candidates.push({ x, z, label: 'Key' }));
     if (gensLeft > 0) mapDef.generators.forEach((g, i) => { if (view.gens[i] < 1) candidates.push({ x: g.x, z: g.z, label: 'Generator' }); });
+    if (view.fuse < 1) candidates.push({ x: mapDef.fuseBox.x, z: mapDef.fuseBox.z, label: 'Fuse Box' });
+    if (view.totem < 1) candidates.push({ x: mapDef.totem.x, z: mapDef.totem.z, label: 'Hunter Totem' });
+    if (!view.evidence) candidates.push({ x: mapDef.evidence.x, z: mapDef.evidence.z, label: 'Evidence File' });
     let bestD = Infinity;
     for (const c of candidates) {
       const d = Math.hypot(c.x - me.x, c.z - me.z);
@@ -308,9 +323,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           </ul>
         ) : (
           <ul className="tasks">
-            <li className={view.keyCount >= 3 ? 'done' : ''}>Find keys <b>{Math.min(view.keyCount, 3)}/3</b></li>
-            <li className={view.gens.every(x => x >= 1) ? 'done' : ''}>Generators <b>{view.gens.filter(x => x >= 1).length}/3</b></li>
-            <li className={view.open ? 'done' : ''}>{view.open ? 'East Exit OPEN' : 'Unlock east exit'}</li>
+            <li className={view.keyCount >= 3 ? 'done' : ''}>1. Find keys <b>{Math.min(view.keyCount, 3)}/3</b></li>
+            <li className={view.gens.every(x => x >= 1) ? 'done' : ''}>2. Generators <b>{view.gens.filter(x => x >= 1).length}/3</b></li>
+            <li className={view.fuse >= 1 ? 'done' : ''}>3. Fuse Box <b>{view.fuse >= 1 ? '1/1' : '0/1'}</b></li>
+            <li className={view.totem >= 1 ? 'done' : ''}>4. Hunter Totem <b>{view.totem >= 1 ? '1/1' : '0/1'}</b></li>
+            <li className={view.evidence ? 'done' : ''}>5. Evidence File <b>{view.evidence ? '1/1' : '0/1'}</b></li>
+            <li className={view.open ? 'done' : ''}>{view.open ? 'Go outside to win!' : 'Exit locked'}</li>
           </ul>
         )}
         <ul className="team">
@@ -334,7 +352,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       <div className="centre">
         {toast && <p className="toast">{toast}</p>}
         {me.advice && <p className="advice-alert">⚠ Hunter near! {adviceArrow}{me.advice}</p>}
-        {view.phase === 'prep' && <p className="banner">{hunter ? 'Wait 15s for survivors to scatter' : 'Scatter & hide! Hunter awakens soon'}</p>}
+        {view.phase === 'prep' && <p className="banner">{hunter ? 'Wait 15s for survivors to plan outside' : 'Plan together outside! Enter & complete all 5 missions'}</p>}
         {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}
         {me.rooted && <p className="banner alert">Caught in a bear trap!</p>}
         {me.ability && <span className="badge">{ability} active · {me.abilityLeft}s</span>}

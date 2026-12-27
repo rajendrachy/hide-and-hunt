@@ -18,14 +18,17 @@ function match(n: number) {
   return { g, hunters, survivors };
 }
 
-// full survivor win: keys, generators, escape
+// full survivor win: 5 missions (keys, generators, fuse box, totem, evidence) & escape
 {
   const { g, hunters, survivors: [s] } = match(2);
   put(hunters[0], { x: 0, z: -12 });
   for (const k of g.keys.slice(0, 3)) { put(s, k); press(g, s); }
   assert.equal(g.keyCount, 3);
   for (const gen of generators) { put(s, { x: gen.x, z: gen.z }); press(g, s, CFG.repair + 0.5); }
-  assert.ok(g.doorOpen, 'door opens');
+  put(s, g.map.fuseBox); press(g, s, 6.5);
+  put(s, g.map.totem); press(g, s, 6.5);
+  put(s, g.map.evidence); run(g, 0.1);
+  assert.ok(g.doorOpen, 'door opens after all 5 missions');
   put(s, { x: 17.5, z: 0 }); g.setInput(s.id, { mx: 1 }); run(g, 1);
   assert.equal(s.status, 'escaped'); assert.equal(g.winner, 'survivors');
   run(g, CFG.results + 1); assert.equal(g.phase, 'lobby');
@@ -110,7 +113,7 @@ for (const id of MAP_IDS) {
       seen.add(k); todo.push(n); reached.push(n);
     }
   }
-  for (const t of [...map.hideSpots, ...map.keySpawns, ...map.generators, ...hunterSpawns, ...survivorSpawns, { x: 17, z: 0 }])
+  for (const t of [...map.hideSpots, ...map.keySpawns, ...map.generators, map.fuseBox, map.totem, map.evidence, ...hunterSpawns, ...survivorSpawns, { x: 17, z: 0 }])
     assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.2), `${id}: unreachable ${t.x},${t.z}`);
   const g = new Game(); g.add('a', 'A', 'runner'); g.add('b', 'B', 'medic'); g.vote('a', id); g.vote('b', id); g.start();
   assert.equal(g.map.id, id);
@@ -151,9 +154,12 @@ console.log('maps: passed');
   put(s, g.map.bells[0]); press(g, s);
   assert.ok(g.bellRing > 0, 'bell rings');
   assert.ok(g.noises.some(n => Math.hypot(n.x - g.map.bells[0].x, n.z - g.map.bells[0].z) < 0.5), 'bell creates distraction noise');
-  // Complete remaining keys & gens -> 100% -> escape outside west yard
+  // Complete remaining keys, gens, fuse box, totem, evidence -> 100% -> escape outside west yard
   for (const k of g.keys.slice(1, 3)) { put(s, k); run(g, 0.1); }
   for (const gen of generators) { put(s, gen); press(g, s, CFG.repair + 0.5); }
+  put(s, g.map.fuseBox); press(g, s, 6.5);
+  put(s, g.map.totem); press(g, s, 6.5);
+  put(s, g.map.evidence); run(g, 0.1);
   assert.equal(g.view(s.id).workPct, 100, '100% work completed');
   assert.ok(g.doorOpen);
   put(s, { x: -19.5, z: 0 }); run(g, 0.1);

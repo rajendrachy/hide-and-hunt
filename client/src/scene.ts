@@ -169,6 +169,29 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     return { lightMat, rotor, beam };
   });
 
+  // Mission 3: Security Fuse Box
+  const fuseBoxMesh = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.85, 1.3, 0.4)), mat(0x3a424d)));
+  fuseBoxMesh.position.set(map.fuseBox.x, 0.65, map.fuseBox.z);
+  const fuseLedMat = mat(0xff3b30, { fog: false });
+  const fuseLed = add(new THREE.Mesh(own(new THREE.SphereGeometry(0.14, 8, 6)), fuseLedMat));
+  fuseLed.position.set(map.fuseBox.x, 1.45, map.fuseBox.z);
+
+  // Mission 4: Hunter's Cursed Totem
+  const totemGroup = add(new THREE.Group());
+  totemGroup.position.set(map.totem.x, 0, map.totem.z);
+  const totemMat = mat(0xc837ff, { fog: false });
+  const totemPillar = new THREE.Mesh(own(new THREE.CylinderGeometry(0.22, 0.34, 1.6, 6)), mat(0x2a1833));
+  totemPillar.position.y = 0.8;
+  const totemOrb = new THREE.Mesh(own(new THREE.OctahedronGeometry(0.28)), totemMat);
+  totemOrb.position.y = 1.9;
+  totemGroup.add(totemPillar, totemOrb);
+
+  // Mission 5: Secret Evidence Folder
+  const evGroup = add(new THREE.Group());
+  evGroup.position.set(map.evidence.x, 0.85, map.evidence.z);
+  evGroup.add(new THREE.Mesh(own(new THREE.BoxGeometry(0.42, 0.08, 0.56)), mat(0xf4efe6, { fog: false })));
+  evGroup.add(new THREE.Mesh(own(new THREE.BoxGeometry(0.28, 0.09, 0.14)), mat(0x4de8ff, { fog: false })));
+
   // Pools: objects are reused and only shown or hidden.
   const pool = (n: number, make: () => THREE.Object3D) => {
     const items = Array.from({ length: n }, () => { const o = add(make()); o.visible = false; return o; });
@@ -427,6 +450,12 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       gens[i].beam.visible = g < 1;
       if (g > 0) gens[i].rotor.rotation.x += dt * (g >= 1 ? 9 : 4);
     });
+    fuseLedMat.color.setHex(v.fuse >= 1 ? 0x3ddc84 : v.fuse > 0 ? 0xffb020 : 0xff3b30);
+    totemGroup.visible = v.totem < 1;
+    totemOrb.rotation.y = now / 450;
+    evGroup.visible = !v.evidence;
+    evGroup.rotation.y = now / 600;
+    evGroup.position.y = 0.85 + Math.sin(now / 320) * 0.08;
     keys(v.keys, 0.9 + Math.sin(now / 300) * 0.1, o => { o.rotation.y = now / 500; });
     sticksPool(v.items.filter(it => it[2] === 0).map(it => [it[0], it[1]]), 0.55 + Math.sin(now / 340) * 0.08, o => { o.rotation.y = now / 700; });
     shieldsPool(v.items.filter(it => it[2] === 1).map(it => [it[0], it[1]]), 0.65 + Math.sin(now / 320) * 0.08, o => { o.rotation.y = -now / 600; });

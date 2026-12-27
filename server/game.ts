@@ -52,6 +52,9 @@ export class Game {
   bellRing = 0;
   map: MapDef = MAPS.mansion;
   gens: number[] = [0, 0, 0];
+  fuse = 0;
+  totem = 0;
+  evidence = false;
   says: Say[] = [];
   keyCount = 0;
   doorOpen = false;
@@ -169,6 +172,9 @@ export class Game {
     this.bellCds = this.map.bells.map(() => 0);
     this.bellRing = 0;
     this.gens = this.map.generators.map(() => 0);
+    this.fuse = 0;
+    this.totem = 0;
+    this.evidence = false;
     this.keyCount = 0; this.doorOpen = false; this.traps = []; this.noises = []; this.winner = '';
     this.blackout = 0; this.nextBlackout = 45 + random() * 30;
     this.phase = 'prep'; this.time = CFG.prep;
@@ -285,9 +291,12 @@ export class Game {
     // Escape either via the East Exit OR by returning outside the house (x < -19.2) once 100% work is done
     if (this.doorOpen && (p.x > 18.6 || p.x < -19.2)) { p.status = 'escaped'; this.say(p, 'escape'); return; }
 
-    // Auto-catch keys & protective materials when walking close
+    // Auto-catch keys, evidence & protective materials when walking close
     const autoKey = this.keys.find(k => !k.taken && dist(k, p) < 1.15);
     if (autoKey) { autoKey.taken = true; this.keyCount++; this.say(p, 'key'); this.checkDoor(); }
+    if (!this.evidence && dist(this.map.evidence, p) < 1.25) {
+      this.evidence = true; p.repaired++; this.checkDoor();
+    }
     if (!p.item) {
       const autoItem = this.items.find(it => !it.taken && dist(it, p) < 1.15);
       if (autoItem) { autoItem.taken = true; p.item = autoItem.kind; }
@@ -338,6 +347,29 @@ export class Game {
         if (this.noises.length < 30 && Math.random() < dt * 0.5) this.noise(p);
         if (this.gens[g] >= 1) { p.repaired++; this.say(p, 'gen'); this.checkDoor(); }
       }
+      return;
+    }
+    if (this.fuse < 1 && this.near(this.map.fuseBox, p, 1.8)) {
+      p.prompt = 'Hold to unlock Fuse Box';
+      p.progress = this.fuse;
+      if (p.input.use && !moving) {
+        this.fuse = Math.min(1, this.fuse + (dt / 6) * (p.char === 'mechanic' && p.abilityLeft > 0 ? 1.5 : 1));
+        if (this.fuse >= 1) { p.repaired++; this.checkDoor(); }
+      }
+      return;
+    }
+    if (this.totem < 1 && this.near(this.map.totem, p, 1.8)) {
+      p.prompt = 'Hold to destroy Hunter Totem';
+      p.progress = this.totem;
+      if (p.input.use && !moving) {
+        this.totem = Math.min(1, this.totem + dt / 6);
+        if (this.totem >= 1) { p.repaired++; this.checkDoor(); }
+      }
+      return;
+    }
+    if (!this.evidence && this.near(this.map.evidence, p, 1.6)) {
+      p.prompt = 'Grab Secret Evidence';
+      if (pressed) { this.evidence = true; p.repaired++; this.checkDoor(); }
       return;
     }
     const spot = p.rooted > 0 ? -1 : this.map.hideSpots.findIndex(s => this.near(s, p, 1.4));
@@ -407,7 +439,7 @@ export class Game {
   }
 
   private checkDoor() {
-    if (this.keyCount >= CFG.keysNeeded && this.gens.every(g => g >= 1) && !this.doorOpen) {
+    if (this.keyCount >= CFG.keysNeeded && this.gens.every(g => g >= 1) && this.fuse >= 1 && this.totem >= 1 && this.evidence && !this.doorOpen) {
       this.doorOpen = true;
       const s = this.list.find(p => p.role === 'survivor' && p.status === 'active');
       if (s) this.say(s, 'open');
@@ -470,12 +502,13 @@ export class Game {
         else advice = right >= 0 ? 'Turn right!' : 'Turn left!';
       }
     }
-    const workDone = Math.min(this.keyCount, CFG.keysNeeded) + this.gens.reduce((a, b) => a + Math.min(1, b), 0);
-    const workTotal = CFG.keysNeeded + (this.gens.length || 3);
+    const workDone = Math.min(this.keyCount, CFG.keysNeeded) + this.gens.reduce((a, b) => a + Math.min(1, b), 0) + Math.min(1, this.fuse) + Math.min(1, this.totem) + (this.evidence ? 1 : 0);
+    const workTotal = CFG.keysNeeded + (this.gens.length || 3) + 3;
     const workPct = Math.min(100, Math.round((workDone / workTotal) * 100));
     return {
       danger: Math.round(danger * 10) / 10, blackout: this.blackout > 0, frenzy: this.frenzy, bellRing: this.bellRing > 0,
-      map: this.map.id, phase: this.phase, time: Math.ceil(this.time), winner: this.winner, keyCount: this.keyCount, gens: this.gens, open: this.doorOpen, workPct,
+      map: this.map.id, phase: this.phase, time: Math.ceil(this.time), winner: this.winner, keyCount: this.keyCount, gens: this.gens,
+      fuse: this.fuse, totem: this.totem, evidence: this.evidence, open: this.doorOpen, workPct,
       me: {
         id, role: me.role, status: me.status, x: me.x, z: me.z, y: me.y, seq: me.input.seq, stamina: Math.round(me.stamina), tired: me.tired,
         attackCd: me.attackCd > 0, prompt: me.prompt, progress: me.progress, cooldown: Math.ceil(me.cooldown), ability: me.abilityLeft > 0, abilityLeft: Math.ceil(me.abilityLeft),
