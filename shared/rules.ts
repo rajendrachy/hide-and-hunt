@@ -2,7 +2,7 @@ import { MapDef, Box, exitDoor, BOUNDS } from './map';
 
 export const R = 0.4;
 export const CFG = {
-  prep: 30, match: 360, results: 20, capture: 45, rescue: 4, repair: 14,
+  prep: 60, match: 360, results: 20, capture: 45, rescue: 4, repair: 14,
   keysNeeded: 3, walk: 3.8, sprint: 6.4, hunterWalk: 3.9, hunterSprint: 5.5,
   maxPlayers: 10, reconnect: 40, maxTraps: 3,
   blackout: 8, frenzy: 60, frenzyBoost: 0.6,
