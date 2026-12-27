@@ -71,11 +71,14 @@ export default function App() {
     r.onMessage('say', () => {});
     r.onMessage('s', (v: Snapshot) => { viewRef.current = v; setView(v); remember(r); });
     r.onMessage('pong', () => {});
-    r.onLeave(async () => {
+    r.onLeave(async (code) => {
       if (leaving.current) return;
+      const phase = viewRef.current?.phase;
+      if (code === 4000) return reset('Removed from room (kicked or opened in another tab).');
+      if (!phase || phase === 'lobby' || phase === 'results') return reset('Disconnected from room.');
       setLost(true);
       const token = r.reconnectionToken;
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 6; i++) {
         await new Promise(res => setTimeout(res, 2000));
         if (leaving.current) return;
         try { return attach(await client.reconnect(token)); } catch { /* keep trying */ }
