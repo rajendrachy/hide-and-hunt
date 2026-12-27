@@ -92,6 +92,32 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     ].map(b => boxGeo(b).translate(0, 4, 0));
     staticMesh(upperStories.map(g => bake(g, map, 0.72)), texture(...theme.wall, 'paper'));
   }
+  // Walkable 2nd, 3rd, and 4th floor interior decks + connecting staircases
+  if (map.decks.length) {
+    const deckGeos = map.decks.map(d => {
+      const g = new THREE.BoxGeometry(d.w, 0.24, d.d, Math.ceil(d.w / 2), 1, Math.ceil(d.d / 2));
+      g.translate(d.x, d.y - 0.12, d.z);
+      return bake(g, map, 0.95);
+    });
+    staticMesh(deckGeos, texture(...theme.floor, 'planks'));
+  }
+  if (map.ramps.length) {
+    const stepGeos: THREE.BufferGeometry[] = [];
+    for (const r of map.ramps) {
+      const steps = 10;
+      const dx = r.x2 - r.x1, dz = r.z2 - r.z1, dy = r.y2 - r.y1;
+      const ang = Math.atan2(dx, dz);
+      const stepD = Math.hypot(dx, dz) / steps + 0.15;
+      for (let i = 0; i < steps; i++) {
+        const t = (i + 0.5) / steps;
+        const g = new THREE.BoxGeometry(r.hw * 1.9, 0.22, stepD);
+        g.rotateY(ang);
+        g.translate(r.x1 + dx * t, r.y1 + dy * t - 0.06, r.z1 + dz * t);
+        stepGeos.push(bake(g, map, 1.05));
+      }
+    }
+    staticMesh(stepGeos, texture(...theme.prop, 'planks'));
+  }
   // Detailed wardrobes (cabinet body + crown trim + double-door divider)
   const wardrobeGeos = hideSpots.map(s => {
     const parts = [
@@ -253,19 +279,44 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const rescueMat = mat(0xff3848, { depthTest: false, fog: false, transparent: true, opacity: 0.38 });
   const rescueBeacons = pool(9, () => { const m = new THREE.Mesh(rescueGeo, rescueMat); m.renderOrder = 1; return m; });
 
-  // Distraction Bells (hanging brass bell on post)
-  const bellPostGeo = own(new THREE.CylinderGeometry(0.05, 0.06, 1.5, 6));
-  const bellCupGeo = own(new THREE.ConeGeometry(0.22, 0.32, 10));
-  const bellMat = mat(0xf0b35a, { fog: false });
-  const bellCdMat = mat(0x63553e);
+  // Realistic Hanging Brass Bell (arch timber frame, flared LatheGeometry bell, clapper, and swinging pivot)
+  const bellPts = [
+    new THREE.Vector2(0.01, 0.42),
+    new THREE.Vector2(0.14, 0.40),
+    new THREE.Vector2(0.19, 0.30),
+    new THREE.Vector2(0.21, 0.16),
+    new THREE.Vector2(0.29, 0.04),
+    new THREE.Vector2(0.32, 0.0),
+    new THREE.Vector2(0.26, 0.01),
+    new THREE.Vector2(0.18, 0.16),
+  ];
+  const bellBodyGeo = own(new THREE.LatheGeometry(bellPts, 18));
+  const bellPostGeo = own(new THREE.BoxGeometry(0.12, 2.15, 0.12));
+  const bellBeamGeo = own(new THREE.BoxGeometry(1.05, 0.14, 0.16));
+  const bellYokeGeo = own(new THREE.CylinderGeometry(0.05, 0.05, 0.28, 8));
+  const bellClapperGeo = own(new THREE.SphereGeometry(0.075, 10, 8));
+  const bellHaloGeo = own(new THREE.RingGeometry(0.45, 0.56, 20).rotateX(-Math.PI / 2));
+  const bellWoodMat = mat(0x4a2f1d);
+  const bellIronMat = mat(0x282b33);
+  const bellMat = mat(0xf5c242, { fog: false });
+  const bellCdMat = mat(0x7a6539);
+  const bellHaloMat = mat(0xf5c242, { transparent: true, opacity: 0.4, fog: false, side: THREE.DoubleSide });
   const bellMeshes = map.bells.map(b => {
     const g = new THREE.Group();
-    const post = new THREE.Mesh(bellPostGeo, mat(0x3a2a1d)); post.position.y = 0.75;
-    const cup = new THREE.Mesh(bellCupGeo, bellMat); cup.position.y = 1.45;
-    g.add(post, cup);
+    const p1 = new THREE.Mesh(bellPostGeo, bellWoodMat); p1.position.set(-0.42, 1.07, 0);
+    const p2 = new THREE.Mesh(bellPostGeo, bellWoodMat); p2.position.set(0.42, 1.07, 0);
+    const beam = new THREE.Mesh(bellBeamGeo, bellWoodMat); beam.position.set(0, 2.12, 0);
+    const halo = new THREE.Mesh(bellHaloGeo, bellHaloMat); halo.position.set(0, 0.03, 0);
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 2.04, 0);
+    const yoke = new THREE.Mesh(bellYokeGeo, bellIronMat); yoke.position.set(0, -0.14, 0);
+    const cup = new THREE.Mesh(bellBodyGeo, bellMat); cup.position.set(0, -0.62, 0);
+    const clapper = new THREE.Mesh(bellClapperGeo, bellIronMat); clapper.position.set(0, -0.64, 0);
+    pivot.add(yoke, cup, clapper);
+    g.add(p1, p2, beam, halo, pivot);
     g.position.set(b.x, 0, b.z);
     add(g);
-    return cup;
+    return { pivot, cup };
   });
 
   // Protective Materials (Wooden Stick & Cyan Shield Charm)
@@ -362,7 +413,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     const dist = camera.aspect < 1 ? 3.4 : 3, cp = Math.cos(controls.pitch);
     eye.set(x, y + 1.7, z);
     want.set(x + Math.sin(controls.yaw) * dist * cp, y + 2.3 - Math.sin(controls.pitch) * dist, z + Math.cos(controls.yaw) * dist * cp);
-    want.y = Math.max(0.3, Math.min(want.y, 3.6));
+    want.y = Math.max(y + 0.3, Math.min(want.y, y + 3.6));
     let t = 1;
     for (let i = 1; i <= 16; i++) if (blocked(at.lerpVectors(eye, want, i / 16))) { t = (i - 1) / 16; break; }
     camera.position.lerpVectors(eye, want, t);
@@ -422,8 +473,12 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       if (fresh) {
         const h = history.get(m.seq) ?? me;
         const ex = m.x - h.x, ez = m.z - h.z;
-        if (Math.hypot(ex, ez) > 2) { me.x = m.x; me.z = m.z; history.clear(); }
-        else { me.x += ex * 0.15; me.z += ez * 0.15; for (const s of history.values()) { s.x += ex * 0.15; s.z += ez * 0.15; } }
+        if (Math.hypot(ex, ez) > 2) { me.x = m.x; me.z = m.z; me.y = m.y; history.clear(); }
+        else {
+          me.x += ex * 0.15; me.z += ez * 0.15;
+          if (Math.abs(m.y - me.y) > 1.2) me.y = m.y;
+          for (const s of history.values()) { s.x += ex * 0.15; s.z += ez * 0.15; }
+        }
       }
     }
     const from = { x: me.x, z: me.z };
@@ -481,10 +536,10 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     shieldsPool(v.items.filter(it => it[2] === 1).map(it => [it[0], it[1]]), 0.65 + Math.sin(now / 320) * 0.08, o => { o.rotation.y = -now / 600; });
     v.bells?.forEach((b, i) => {
       if (!bellMeshes[i]) return;
-      bellMeshes[i].material = b[2] ? bellCdMat : bellMat;
-      bellMeshes[i].rotation.z = b[2] ? Math.sin(now / 70) * 0.22 : 0;
+      bellMeshes[i].cup.material = b[2] ? bellCdMat : bellMat;
+      bellMeshes[i].pivot.rotation.z = b[2] ? Math.sin(now / 75) * 0.36 : Math.sin(now / 900 + i) * 0.03;
     });
-    traps(v.traps, 0.06);
+    traps(v.traps, 0.06, (o, i) => { o.position.y = (v.traps[i]?.[2] ?? 0) + 0.06; });
     flashesPool(v.flashes ?? [], 0.35, (o, i) => {
       const age = (v.flashes?.[i]?.[2] ?? 0);
       o.scale.setScalar(1 + age * 4.2);
@@ -516,7 +571,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   raf = requestAnimationFrame(frame);
 
   return {
-    jump: () => { if (canJump && me.y === 0) me.vy = 5; },
+    jump: () => { if (canJump && me.vy === 0) me.vy = 5; },
     bubble: (id: string, line: LineId, lang: Lang = 'en') => {
       const a = avatars.get(id);
       if (!a) return;

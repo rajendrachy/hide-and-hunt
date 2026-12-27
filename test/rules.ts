@@ -135,6 +135,11 @@ console.log('maps: passed');
   g.setInput(surv.id, { mx: 1, sprint: true });
   run(g, 1);
   assert.ok(surv.x > -27, 'survivor enters house once prep ends');
+  // Multi-floor climb: walk up ramp from Floor 1 (y=0) onto Floor 2 (y=3.2)
+  surv.x = -14; surv.z = -15; surv.y = 0; surv.vy = 0;
+  g.setInput(surv.id, { mx: 1, mz: 0, sprint: true });
+  run(g, 1.2);
+  assert.ok(surv.y >= 3.0, 'survivor climbs staircase onto 2nd floor');
 }
 // 35% hunter catching capacity & survivor higher running capacity
 {

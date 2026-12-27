@@ -39,7 +39,13 @@ export function createSound(on: () => boolean) {
     if (v.blackout && !p.blackout) tone(400, 1.2, 0.3, 'sawtooth', 0, 30);
     if (v.frenzy && !p.frenzy) [0, 0.3, 0.6].forEach(d => tone(220, 0.25, 0.3, 'square', d, 330));
     if (v.open && !p.open) [392, 523, 659].forEach((f, i) => tone(f, 0.5, 0.2, 'triangle', i * 0.15));
-    if (v.bellRing && !p.bellRing) [988, 1318, 1568].forEach((f, i) => tone(f, 0.45, 0.24, 'sine', i * 0.06, f * 0.98));
+    if (v.bellRing && !p.bellRing) {
+      // Resonant brass bell harmonics (fundamental + octave + twelfth + strike clank)
+      tone(523.25, 1.35, 0.28, 'sine', 0, 520);
+      tone(1046.5, 1.05, 0.16, 'sine', 0, 1042);
+      tone(1567.98, 0.75, 0.1, 'triangle', 0);
+      tone(2489.0, 0.35, 0.08, 'sine', 0);
+    }
     if (v.flashes?.length > (p.flashes?.length ?? 0)) [1046, 1568].forEach((f, i) => tone(f, 0.35, 0.22, 'sine', i * 0.05, 420));
     if (v.noises.length > p.noises.length) tone(520, 0.12, 0.15, 'triangle');
   };

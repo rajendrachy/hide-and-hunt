@@ -14,17 +14,48 @@ export type Input = { mx: number; mz: number; sprint: boolean; yaw: number; seq:
 
 export const westGate: Box = { x: -28, z: 0, w: 0.5, d: 6, h: 4 };
 
+/** Compute walkable floor height at (x, z) from 2nd/3rd/4th floor decks and stair ramps. */
+export function floorHeight(x: number, z: number, curY: number, map: MapDef): number {
+  let best = 0;
+  for (const d of map.decks) {
+    if (curY + 0.8 >= d.y && Math.abs(x - d.x) <= d.w / 2 && Math.abs(z - d.z) <= d.d / 2) {
+      if (d.y > best) best = d.y;
+    }
+  }
+  for (const r of map.ramps) {
+    const dx = r.x2 - r.x1, dz = r.z2 - r.z1;
+    const lenSq = dx * dx + dz * dz || 1;
+    const t = ((x - r.x1) * dx + (z - r.z1) * dz) / lenSq;
+    if (t < -0.05 || t > 1.05) continue;
+    const tc = Math.max(0, Math.min(1, t));
+    const px = r.x1 + dx * tc, pz = r.z1 + dz * tc;
+    if (Math.hypot(x - px, z - pz) <= r.hw) {
+      const ry = r.y1 + (r.y2 - r.y1) * tc;
+      if (curY + 1.1 >= ry && ry > best) best = ry;
+    }
+  }
+  return best;
+}
+
 /** Movement used by both the server (authoritative) and the client (prediction). */
 export function step(p: Move, mx: number, mz: number, speed: number, dt: number, doorOpen: boolean, map: MapDef, prep = false) {
   const len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
   p.x += mx * speed * dt;
   p.z += mz * speed * dt;
-  if (p.y > 0 || p.vy > 0) {
+  const gY = floorHeight(p.x, p.z, p.y, map);
+  if (p.y > gY || p.vy !== 0) {
     p.vy -= 14 * dt; p.y += p.vy * dt;
-    if (p.y <= 0) { p.y = 0; p.vy = 0; }
+    if (p.y <= gY) { p.y = gY; p.vy = 0; }
+  } else {
+    p.y = gY;
   }
-  const boxes = [...map.walls, ...(p.y > 0.35 ? [] : map.furniture), ...(doorOpen ? [] : [exitDoor]), ...(prep ? [westGate] : [])];
+  const boxes = [
+    ...(p.y >= 3.0 ? [] : map.walls),
+    ...(p.y > 0.35 ? [] : map.furniture),
+    ...(doorOpen || p.y >= 3.0 ? [] : [exitDoor]),
+    ...(prep ? [westGate] : []),
+  ];
   for (const b of boxes) {
     const nx = Math.max(b.x - b.w / 2, Math.min(p.x, b.x + b.w / 2));
     const nz = Math.max(b.z - b.d / 2, Math.min(p.z, b.z + b.d / 2));

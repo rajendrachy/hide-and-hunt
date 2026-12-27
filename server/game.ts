@@ -69,7 +69,11 @@ export class Game {
   catchRoll: () => number = Math.random;
   get frenzy() { return this.phase === 'playing' && this.time <= CFG.frenzy; }
 
-  private near(a: Pt, b: Pt, r: number) { return dist(a, b) < r && clearLine(a, b, this.map.walls); }
+  private near(a: Pt, b: Pt, r: number) {
+    if (Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2.2) return false;
+    const high = (a.y ?? 0) >= 3.0 && (b.y ?? 0) >= 3.0;
+    return dist(a, b) < r && (high || clearLine(a, b, this.map.walls));
+  }
   say(p: Player, line: LineId) { this.says.push({ id: p.id, line }); }
   setHunter(id: string, v: unknown) { const p = this.players.get(id); if (p && HUNTERS.some(h => h.id === v)) p.hunter = String(v); }
   vote(id: string, v: unknown) { const p = this.players.get(id); if (p && MAP_IDS.includes(v as MapId)) p.vote = v as MapId; }
@@ -111,14 +115,14 @@ export class Game {
     const p = this.players.get(id);
     if (!p || (this.phase !== 'playing' && this.phase !== 'prep') || p.status !== 'active') return;
     if (p.role === 'hunter' && this.phase !== 'playing') return;
-    if (kind === 'jump' && p.y === 0 && p.rooted <= 0) { p.vy = 5; this.noise(p); }
+    if (kind === 'jump' && p.vy === 0 && p.rooted <= 0) { p.vy = 5; this.noise(p); }
     if (kind === 'ability' && p.cooldown <= 0) {
       p.cooldown = 30;
       p.abilityLeft = p.role === 'hunter' ? 3 : p.char === 'runner' ? 4 : p.char === 'medic' ? 10 : 8;
     }
     if (kind === 'trap' && p.role === 'hunter' && p.trapCd <= 0) {
       if (this.traps.filter(t => t.owner === id).length >= CFG.maxTraps) this.traps.splice(this.traps.findIndex(t => t.owner === id), 1);
-      this.traps.push({ x: p.x, z: p.z, owner: id });
+      this.traps.push({ x: p.x, z: p.z, y: p.y, owner: id });
       p.trapCd = 8;
     }
     if (kind === 'flare' && p.role === 'survivor' && p.flares > 0 && p.rooted <= 0) {
@@ -289,7 +293,7 @@ export class Game {
   }
 
   private survivorUse(p: Player, pressed: boolean, dt: number, moving: boolean) {
-    const trap = this.traps.findIndex(t => dist(t, p) < 0.8 && p.y < 0.2);
+    const trap = this.traps.findIndex(t => dist(t, p) < 0.8 && Math.abs(p.y - (t.y ?? 0)) < 0.4);
     if (trap >= 0) {
       this.traps.splice(trap, 1);
       if (p.item === 'shield') {
@@ -543,7 +547,7 @@ export class Game {
       items: hunter ? [] : this.items.filter(it => !it.taken).map(it => [it.x, it.z, it.kind === 'stick' ? 0 : 1]),
       bells: this.map.bells.map((b, i) => [b.x, b.z, (this.bellCds[i] ?? 0) > 0 ? 1 : 0]),
       flashes: this.flashes.map(f => [f.x, f.z, +(1.5 - f.t).toFixed(2)]),
-      traps: this.traps.filter(t => hunter || spectator || dist(t, me) < 3).map(t => [t.x, t.z]),
+      traps: this.traps.filter(t => hunter || spectator || dist(t, me) < 3).map(t => [t.x, t.z, t.y ?? 0]),
       noises: hunter ? [
         ...this.noises.map(n => [n.x, n.z]),
         ...(sense ? this.list.filter(p => p.role === 'survivor' && p.status === 'active').map(p => [p.x, p.z]) : []),

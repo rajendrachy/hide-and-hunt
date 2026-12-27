@@ -1,8 +1,11 @@
 export type Box = { x: number; z: number; w: number; d: number; h: number; low?: boolean; door?: boolean };
-export type Pt = { x: number; z: number };
+export type Pt = { x: number; z: number; y?: number };
+export type Deck = { x: number; z: number; w: number; d: number; y: number };
+export type Ramp = { x1: number; z1: number; y1: number; x2: number; z2: number; y2: number; hw: number };
 export type MapId = 'mansion' | 'school' | 'forest' | 'carnival';
 export type MapDef = {
-  id: MapId; name: string; info: string; walls: Box[]; furniture: Box[]; hideSpots: Pt[]; keySpawns: Pt[]; generators: Pt[]; lamps: Pt[]; bells: Pt[]; itemSpawns: Pt[];
+  id: MapId; name: string; info: string; walls: Box[]; furniture: Box[]; decks: Deck[]; ramps: Ramp[];
+  hideSpots: Pt[]; keySpawns: Pt[]; generators: Pt[]; lamps: Pt[]; bells: Pt[]; itemSpawns: Pt[];
   fuseBox: Pt; totem: Pt; evidence: Pt;
   theme: { sky: number; floor: [string, string]; wall: [string, string]; prop: [string, string]; hide: [string, string]; light: [number, number, number] };
 };
@@ -46,6 +49,27 @@ const fuseBox: Pt = { x: 25, z: -21 };
 const totem: Pt = { x: 25, z: 21 };
 const evidence: Pt = { x: 2, z: -21 };
 
+// Walkable 2nd, 3rd, and 4th floor decks + connecting stair ramps for grand 4-story exploration
+const multiFloorDecks: Deck[] = [
+  // Floor 2 (y = 3.2): North & South overlooking balconies
+  { x: 0, z: -15, w: 20, d: 10, y: 3.2 },
+  { x: 0, z: 15, w: 20, d: 10, y: 3.2 },
+  // Floor 3 (y = 6.4): Central high sky-bridge & east tower deck
+  { x: 0, z: 0, w: 14, d: 24, y: 6.4 },
+  // Floor 4 (y = 9.6): Top lookout penthouse deck
+  { x: 0, z: 0, w: 10, d: 10, y: 9.6 },
+];
+const multiFloorRamps: Ramp[] = [
+  // Ground (0) -> Floor 2 (3.2) on North & South
+  { x1: -14, z1: -15, y1: 0, x2: -9.5, z2: -15, y2: 3.2, hw: 1.8 },
+  { x1: -14, z1: 15, y1: 0, x2: -9.5, z2: 15, y2: 3.2, hw: 1.8 },
+  // Floor 2 (3.2) -> Floor 3 (6.4)
+  { x1: 0, z1: -12, y1: 3.2, x2: 0, z2: -8, y2: 6.4, hw: 1.8 },
+  { x1: 0, z1: 12, y1: 3.2, x2: 0, z2: 8, y2: 6.4, hw: 1.8 },
+  // Floor 3 (6.4) -> Floor 4 (9.6)
+  { x1: -6.5, z1: 0, y1: 6.4, x2: -4.2, z2: 0, y2: 9.6, hw: 1.6 },
+];
+
 export const MAPS: Record<MapId, MapDef> = {
   mansion: {
     id: 'mansion', name: 'Grand 4-Story Mansion', info: 'Huge 4-story estate with wings, halls & towers',
@@ -69,6 +93,7 @@ export const MAPS: Record<MapId, MapDef> = {
       F(-14, 0, 1.6, 1.6), F(14, 0, 1.6, 1.6),
     ],
     hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
+    decks: multiFloorDecks, ramps: multiFloorRamps,
     theme: { sky: 0x0a0710, floor: ['#6b4a35', '#2b1c14'], wall: ['#6d5a70', '#54435a'], prop: ['#7a3b32', '#3a1a16'], hide: ['#4c3322', '#1d120b'], light: [1, 0.76, 0.46] },
   },
   school: {
@@ -85,6 +110,7 @@ export const MAPS: Record<MapId, MapDef> = {
       F(x - 2, -17, 1.6, 0.8), F(x + 2, -17, 1.6, 0.8),
     ]).concat([F(-18, 14, 7, 1.2), F(0, 14, 7, 1.2), F(18, 14, 7, 1.2)]),
     hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
+    decks: multiFloorDecks, ramps: multiFloorRamps,
     theme: { sky: 0x060b0c, floor: ['#5b6660', '#353d39'], wall: ['#62756b', '#4a5a52'], prop: ['#7b6a45', '#3d3320'], hide: ['#3f5561', '#1c2a31'], light: [0.7, 0.95, 0.82] },
   },
   forest: {
@@ -108,6 +134,14 @@ export const MAPS: Record<MapId, MapDef> = {
     ],
     furniture: [F(-17, -15, 3.2, 1.1), F(14, -14, 3.2, 1.1), F(-16, 14, 3.2, 1.1), F(15, 14, 3.2, 1.1), F(0, 0, 1.8, 1.8)],
     hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
+    decks: [
+      { x: 14, z: -14.5, w: 10, d: 8, y: 3.2 },
+      { x: 14, z: -14.5, w: 6, d: 6, y: 6.4 },
+    ],
+    ramps: [
+      { x1: 6, z1: -14.5, y1: 0, x2: 9.5, z2: -14.5, y2: 3.2, hw: 1.6 },
+      { x1: 14, z1: -10.5, y1: 3.2, x2: 14, z2: -12.5, y2: 6.4, hw: 1.5 },
+    ],
     theme: { sky: 0x08101c, floor: ['#3c4a30', '#232e1c'], wall: ['#4a3a2c', '#2b2119'], prop: ['#5b4a34', '#2e2418'], hide: ['#2f4a2c', '#152414'], light: [0.62, 0.76, 1] },
   },
   carnival: {
@@ -126,6 +160,7 @@ export const MAPS: Record<MapId, MapDef> = {
       F(15, 0, 1.5, 1.5),
     ],
     hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
+    decks: multiFloorDecks, ramps: multiFloorRamps,
     theme: { sky: 0x110618, floor: ['#4b2848', '#241226'], wall: ['#7a2540', '#441328'], prop: ['#8a5a24', '#3d250d'], hide: ['#2e4668', '#152036'], light: [1, 0.56, 0.85] },
   },
 };
