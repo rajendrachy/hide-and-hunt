@@ -12,7 +12,7 @@ import { client, uid, remember, remembered, profileUrlFor, apiBase, loadAuth, sa
 import { load, save, defaultLayout, Settings, Quality } from './settings';
 import { VoiceChat } from './rtc';
 
-type Snapshot = View & { host: string };
+type Snapshot = View & { host: string; priv?: boolean; locked?: boolean };
 const stored = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 const lowMemory = ((navigator as any).deviceMemory ?? 4) < 4;
@@ -421,7 +421,7 @@ export default function App() {
         <section className="panel-card">
           <div className="room-hero">
             <div>
-              <span className="tag">{isHost ? 'YOU ARE ROOM ADMIN' : 'ROOM LOBBY'}</span>
+              <span className="tag">{isHost ? 'YOU ARE ROOM ADMIN' : 'ROOM LOBBY'} · {view.priv ? 'PRIVATE (CODE ONLY)' : 'PUBLIC (QUICK MATCH)'}{view.locked ? ' · 🔒 LOCKED' : ''}</span>
               <h1 className="code">{room.roomId}</h1>
               <p className="sub">{view.players.length}/10 players · {solo ? 'Solo vs AI Hunter (or wait for friends)' : `${view.players.length >= 6 ? '2 Hunters' : '1 Hunter'} · Random roles on start`}</p>
             </div>
@@ -459,9 +459,14 @@ export default function App() {
                 </button>}
             <div className="split-actions">
               <button className={`mic-btn ${micOn ? 'on' : ''}`} onClick={toggleMic}>{micOn ? '🎙️ Mic: ON' : '🔇 Mic: OFF'}</button>
-              <button onClick={() => setPanel('settings')}>Settings</button>
+              {isHost
+                ? <button onClick={() => room.send('toggleLock')}>{view.locked ? '🔓 Unlock Room' : '🔒 Lock Room'}</button>
+                : <button onClick={() => setPanel('settings')}>Settings</button>}
             </div>
-            <button className="danger-btn" onClick={leave}>Leave Room</button>
+            <div className="split-actions">
+              {isHost && <button onClick={() => setPanel('settings')}>Settings</button>}
+              <button className="danger-btn" onClick={leave}>Leave Room</button>
+            </div>
           </div>
         </section>
 

@@ -11,6 +11,8 @@ export class HideRoom extends Room {
   maxClients = CFG.maxPlayers;
   game = new Game();
   host = '';
+  private isPrivate = false;
+  private roomLocked = false;
   private uids = new Map<string, string>();
   private lastPhase = 'lobby';
   private chatAt = new Map<string, number>();
@@ -19,7 +21,7 @@ export class HideRoom extends Room {
     let id = code();
     while ((await matchMaker.query({ roomId: id })).length) id = code();
     this.roomId = id;
-    if (opts?.private) await this.setPrivate(true);
+    if (opts?.private) { this.isPrivate = true; await this.setPrivate(true); }
 
     this.onMessage('input', (c, m) => this.game.setInput(c.sessionId, m));
     this.onMessage('action', (c, m) => this.game.action(c.sessionId, String(m)));
@@ -34,6 +36,12 @@ export class HideRoom extends Room {
       const target = this.clients.find(cl => cl.sessionId === targetId);
       target?.leave(4000);
       this.game.remove(targetId);
+    });
+    this.onMessage('toggleLock', async c => {
+      if (c.sessionId !== this.host || this.game.phase !== 'lobby') return;
+      this.roomLocked = !this.roomLocked;
+      if (this.roomLocked) await this.lock();
+      else await this.unlock();
     });
     this.onMessage('hunter', (c, v) => this.game.setHunter(c.sessionId, v));
     this.onMessage('vote', (c, v) => { if (this.game.phase === 'lobby') this.game.vote(c.sessionId, v); });
@@ -62,7 +70,7 @@ export class HideRoom extends Room {
       this.sendSpeech();
       // 30 Hz simulation; 15 Hz snapshots in a match, 5 Hz in the lobby
       if (++n % (this.game.phase === 'lobby' ? 6 : 2)) return;
-      for (const c of this.clients) if (this.game.players.has(c.sessionId)) c.send('s', { ...this.game.view(c.sessionId), host: this.host });
+      for (const c of this.clients) if (this.game.players.has(c.sessionId)) c.send('s', { ...this.game.view(c.sessionId), host: this.host, priv: this.isPrivate, locked: this.roomLocked });
     }, 1000 / 30);
   }
 
@@ -90,7 +98,7 @@ export class HideRoom extends Room {
         if (uid) addResult(uid, this.game.reward(p), (p.role === 'hunter') === (this.game.winner === 'hunters'), p.role).catch(console.error);
       }
     }
-    if (phase === 'lobby') this.unlock();
+    if (phase === 'lobby' && !this.roomLocked) this.unlock();
   }
 
   onJoin(client: Client, o: any) {
