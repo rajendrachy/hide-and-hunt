@@ -362,9 +362,29 @@ export class Game {
     const hunter = me.role === 'hunter' && playing;
     const spectator = me.status === 'out' || me.status === 'escaped';
     const sense = hunter && me.abilityLeft > 0;
-    // How close the nearest hunter is (0 to 1). Sends no direction, so it cannot be used to locate them.
-    const danger = playing && me.role === 'survivor' && !spectator
-      ? Math.max(0, ...this.list.filter(p => p.role === 'hunter').map(h => 1 - dist(h, me) / 12)) : 0;
+    // How close the nearest hunter is (0 to 1) + directional escape advice when danger is active.
+    const hunters = this.list.filter(p => p.role === 'hunter');
+    let danger = 0;
+    let advice = '';
+    if (playing && me.role === 'survivor' && !spectator && hunters.length > 0) {
+      let nearest = hunters[0];
+      let bestDist = dist(nearest, me);
+      for (const h of hunters.slice(1)) {
+        const d = dist(h, me);
+        if (d < bestDist) { bestDist = d; nearest = h; }
+      }
+      danger = Math.max(0, 1 - bestDist / 12);
+      if (danger >= 0.25 && me.status === 'active') {
+        const ex = me.x - nearest.x, ez = me.z - nearest.z;
+        const len = Math.hypot(ex, ez) || 1;
+        const ux = ex / len, uz = ez / len;
+        const fwd = ux * -Math.sin(me.yaw) + uz * -Math.cos(me.yaw);
+        const right = ux * Math.cos(me.yaw) + uz * -Math.sin(me.yaw);
+        if (fwd > 0.65) advice = 'Run straight!';
+        else if (fwd < -0.65) advice = right >= 0 ? 'Turn around (right)!' : 'Turn around (left)!';
+        else advice = right >= 0 ? 'Turn right!' : 'Turn left!';
+      }
+    }
     return {
       danger: Math.round(danger * 10) / 10, blackout: this.blackout > 0, frenzy: this.frenzy,
       map: this.map.id, phase: this.phase, time: Math.ceil(this.time), winner: this.winner, keyCount: this.keyCount, gens: this.gens, open: this.doorOpen,
@@ -373,7 +393,7 @@ export class Game {
         attackCd: me.attackCd > 0, prompt: me.prompt, progress: me.progress, cooldown: Math.ceil(me.cooldown), ability: me.abilityLeft > 0, abilityLeft: Math.ceil(me.abilityLeft),
         trapCd: Math.ceil(me.trapCd), trapsLeft: hunter ? Math.max(0, CFG.maxTraps - this.traps.filter(t => t.owner === id).length) : 0,
         rooted: me.rooted > 0, invuln: me.invuln > 0, haste: me.role === 'survivor' && me.invuln > CFG.rescueInvuln - 1.5,
-        captureLeft: Math.ceil(me.captureLeft), rematch: me.rematch,
+        captureLeft: Math.ceil(me.captureLeft), rematch: me.rematch, advice,
         reward: this.phase === 'results' ? this.reward(me) : 0,
       },
       players: this.list.map(p => {

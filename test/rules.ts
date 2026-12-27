@@ -81,12 +81,16 @@ function match(n: number) {
   assert.equal(match(10).hunters.length, 2);
 }
 console.log('rules: all passed');
-// blackout, frenzy and danger warning
+// blackout, frenzy, danger warning and tactical escape advice
 {
   const { g, hunters: [h], survivors: [s] } = match(2);
-  put(h, { x: 0, z: 0 }); put(s, { x: 2, z: 0 });
-  assert.ok(g.view(s.id).danger > 0.7); assert.equal(g.view(h.id).danger, 0);
-  put(s, { x: -15, z: 10 }); assert.equal(g.view(s.id).danger, 0);
+  put(h, { x: 0, z: 0 }); put(s, { x: 2, z: 0 }); s.yaw = 0; // facing -Z, escape (+X) is to the right
+  const nearView = g.view(s.id);
+  assert.ok(nearView.danger > 0.7); assert.equal(g.view(h.id).danger, 0);
+  assert.equal(nearView.me.advice, 'Turn right!');
+  s.yaw = Math.PI; // facing +Z, escape (+X) is to the left
+  assert.equal(g.view(s.id).me.advice, 'Turn left!');
+  put(s, { x: -15, z: 10 }); assert.equal(g.view(s.id).danger, 0); assert.equal(g.view(s.id).me.advice, '');
   run(g, 80); assert.ok(g.view(s.id).blackout || g.blackout === 0);
   g.time = CFG.frenzy - 1; assert.ok(g.view(s.id).frenzy);
   console.log('events: passed');

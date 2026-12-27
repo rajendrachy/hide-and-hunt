@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
 import { CHARS, HUNTERS, LINES, CHAT, TIPS, LineId } from '../../shared/chars';
-import { MAPS } from '../../shared/map';
+import { MAPS, exitDoor } from '../../shared/map';
 import MapArt from './MapArt';
 import { speak } from './voice';
 import { createScene, Controls } from './scene';
@@ -37,9 +37,25 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const spectator = me.status === 'out' || me.status === 'escaped';
 
   const [caption, setCaption] = useState('');
+  const [toast, setToast] = useState('');
+  const prevState = useRef<{ keys: number; gens: number; open: boolean } | null>(null);
   const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 10);
   const [tip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
+  useEffect(() => {
+    const gensDone = view.gens.filter(x => x >= 1).length;
+    const p = prevState.current;
+    prevState.current = { keys: view.keyCount, gens: gensDone, open: view.open };
+    if (!p || view.phase !== 'playing') return;
+    let msg = '';
+    if (view.open && !p.open) msg = 'EXIT UNLOCKED! Run to the East Door!';
+    else if (gensDone > p.gens) msg = `Generator powered! (${gensDone}/3)`;
+    else if (view.keyCount > p.keys) msg = `Key found! (${Math.min(view.keyCount, 3)}/3)`;
+    if (!msg) return;
+    setToast(msg);
+    const t = setTimeout(() => setToast(''), 3200);
+    return () => clearTimeout(t);
+  }, [view.keyCount, view.open, view.phase, view.gens]);
   useEffect(() => {
     let timer = 0;
     const off = room.onMessage('say', ({ id, line }: { id: string; line: LineId }) => {
@@ -170,6 +186,53 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const desktop = typeof matchMedia !== 'undefined' && matchMedia('(pointer: fine)').matches && !('ontouchstart' in window);
   const showTouch = !desktop || editing;
 
+  // Live mission suggestion & nearest objective compass
+  const mapDef = MAPS[view.map];
+  const keysLeft = Math.max(0, 3 - view.keyCount);
+  const gensDone = view.gens.filter(x => x >= 1).length;
+  const gensLeft = Math.max(0, 3 - gensDone);
+  const capturedMate = !hunter ? view.players.find(p => p.role === 'survivor' && p.status === 'captured' && p.pos) : undefined;
+  let mission = '';
+  let targetPt: { x: number; z: number; label: string } | null = null;
+  if (hunter) {
+    mission = view.phase === 'prep' ? 'Wait for survivors to scatter' : view.open ? 'Guard the East Exit!' : 'Track & catch survivors';
+    if (view.open) targetPt = { x: exitDoor.x, z: exitDoor.z, label: 'East Exit' };
+  } else if (me.status === 'hidden') {
+    mission = view.danger > 0.3 ? 'Stay hidden — Hunter is nearby!' : 'Press Leave when safe to continue';
+  } else if (capturedMate?.pos) {
+    mission = `Rescue ${capturedMate.name}!`;
+    targetPt = { x: capturedMate.pos[0], z: capturedMate.pos[1], label: `Rescue ${capturedMate.name}` };
+  } else if (view.open) {
+    mission = 'Escape through the East Exit!';
+    targetPt = { x: exitDoor.x, z: exitDoor.z, label: 'East Exit' };
+  } else {
+    const parts: string[] = [];
+    if (keysLeft > 0) parts.push(`${keysLeft} key${keysLeft > 1 ? 's' : ''}`);
+    if (gensLeft > 0) parts.push(`${gensLeft} generator${gensLeft > 1 ? 's' : ''}`);
+    mission = parts.length ? `Left: ${parts.join(' & ')}` : 'Head to the East Exit!';
+    const candidates: { x: number; z: number; label: string }[] = [];
+    if (keysLeft > 0) view.keys.forEach(([x, z]) => candidates.push({ x, z, label: 'Key' }));
+    if (gensLeft > 0) mapDef.generators.forEach((g, i) => { if (view.gens[i] < 1) candidates.push({ x: g.x, z: g.z, label: 'Generator' }); });
+    let bestD = Infinity;
+    for (const c of candidates) {
+      const d = Math.hypot(c.x - me.x, c.z - me.z);
+      if (d < bestD) { bestD = d; targetPt = c; }
+    }
+  }
+  let compass = '';
+  if (targetPt && !spectator && me.status === 'active') {
+    const dx = targetPt.x - me.x, dz = targetPt.z - me.z;
+    const d = Math.round(Math.hypot(dx, dz));
+    const yaw = ctl.current.yaw;
+    const fwd = (dx * -Math.sin(yaw) + dz * -Math.cos(yaw)) / (Math.hypot(dx, dz) || 1);
+    const right = (dx * Math.cos(yaw) + dz * -Math.sin(yaw)) / (Math.hypot(dx, dz) || 1);
+    const ang = Math.atan2(right, fwd);
+    const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+    const arrow = arrows[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8];
+    compass = `${arrow} ${targetPt.label} (${d}m)`;
+  }
+  const adviceArrow = me.advice.includes('left') ? '← ' : me.advice.includes('right') ? '→ ' : me.advice.includes('straight') ? '↑ ' : '';
+
   const openPause = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     if (document.pointerLockElement === canvas.current) document.exitPointerLock?.();
@@ -194,6 +257,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       </header>
 
       <aside className="hud-left">
+        <div className="mission-card">
+          <span className="m-tag">{hunter ? 'HUNTER GOAL' : 'NEXT MISSION'}</span>
+          <strong>{mission}</strong>
+          {compass && <span className="m-compass">{compass}</span>}
+        </div>
         {hunter ? (
           <ul className="tasks">
             <li>Keys found <b>{Math.min(view.keyCount, 3)}/3</b></li>
@@ -227,6 +295,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       )}
 
       <div className="centre">
+        {toast && <p className="toast">{toast}</p>}
+        {me.advice && <p className="advice-alert">⚠ Hunter near! {adviceArrow}{me.advice}</p>}
         {view.phase === 'prep' && <p className="banner">{hunter ? 'Wait 15s for survivors to scatter' : 'Scatter & hide! Hunter awakens soon'}</p>}
         {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}
         {me.rooted && <p className="banner alert">Caught in a bear trap!</p>}

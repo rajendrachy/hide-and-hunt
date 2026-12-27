@@ -160,6 +160,11 @@ export default function App() {
   const xpVal = xp?.xp ?? 0;
   const level = 1 + Math.floor(xpVal / 200);
   const levelPct = Math.round(((xpVal % 200) / 200) * 100);
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
+  const standalone = matchMedia('(display-mode: standalone)').matches;
+  const triggerInstall = async () => {
+    if (installer) { installer.prompt(); await installer.userChoice; setInstaller(null); } else setPanel('install');
+  };
 
   let screen;
   if (!room || !view) {
@@ -207,12 +212,14 @@ export default function App() {
           </div>
           <div className="nav-foot">
             <button onClick={() => setPanel('help')}>How to play &amp; Controls</button>
-            {!matchMedia('(display-mode: standalone)').matches && (
-              <button onClick={async () => {
-                if (installer) { installer.prompt(); await installer.userChoice; setInstaller(null); } else setPanel('install');
-              }}>Install App</button>
-            )}
+            {!standalone && !isMobile && <button onClick={triggerInstall}>Install App</button>}
           </div>
+          {!standalone && isMobile && (
+            <button className="install-hero" onClick={triggerInstall}>
+              <strong>📲 Install HIDE &amp; HUNT App</strong>
+              <span>Add to your Android home screen for full-screen play</span>
+            </button>
+          )}
         </section>
 
         <section className="stage-card">

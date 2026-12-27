@@ -75,6 +75,14 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .nav-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .nav-grid button{padding:8px 4px;font-size:13px}
 .nav-foot{display:flex;gap:8px}.nav-foot button{flex:1;font-size:13px;min-height:38px;padding:7px 10px}
+.install-hero{
+  width:100%;padding:14px 16px;min-height:64px;border-radius:14px;
+  background:linear-gradient(135deg,#2a1936,#1c1229);
+  border:2px solid var(--amber);box-shadow:0 8px 24px #f0b35a33;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;
+}
+.install-hero strong{font-size:17px;color:var(--amber);letter-spacing:.02em}
+.install-hero span{font-size:12px;color:var(--muted)}
 
 .stage-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .hint-pill{font-size:12px;color:var(--muted);background:#0e0c17;border:1px solid var(--line);padding:4px 10px;border-radius:999px}
@@ -154,7 +162,15 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .look-tip{color:var(--muted);font-size:12px}
 .menu-btn{position:absolute;right:0;min-height:36px;padding:6px 14px;background:#110e1ccc;pointer-events:auto;font-size:13px}
 
-.hud-left{position:absolute;top:max(56px,calc(env(safe-area-inset-top) + 46px));left:12px;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.hud-left{position:absolute;top:max(56px,calc(env(safe-area-inset-top) + 46px));left:12px;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:240px}
+.mission-card{
+  padding:8px 12px;border-radius:10px;background:#110e1cd9;backdrop-filter:blur(8px);
+  border:1px solid #f0b35a66;border-left:3px solid var(--amber);
+  display:flex;flex-direction:column;gap:2px;
+}
+.m-tag{font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--amber)}
+.mission-card strong{font-size:13px;color:var(--text)}
+.m-compass{font-size:12px;font-weight:700;color:var(--mint)}
 .tasks{
   margin:0;padding:8px 12px;list-style:none;font-size:12px;
   background:#110e1ccc;backdrop-filter:blur(8px);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:10px;
@@ -180,6 +196,13 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .centre{position:absolute;top:24%;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;pointer-events:none;padding:0 16px}
 .banner{margin:0;padding:6px 14px;border-radius:999px;background:#110e1cd9;border:1px solid var(--line);font-size:13px}
 .banner.alert{border-color:#ff4d5a77;color:#ff8a93}
+.toast{margin:0;padding:7px 16px;border-radius:999px;background:#14281de6;border:1px solid var(--mint);color:var(--mint);font-weight:800;font-size:14px;box-shadow:0 6px 20px #0008}
+.advice-alert{
+  margin:0;padding:8px 18px;border-radius:12px;background:#3a0d16eb;border:2px solid var(--blood);
+  color:#fff;font-weight:800;font-size:16px;letter-spacing:.02em;box-shadow:0 0 24px #ff4d5a66;
+  animation:pulseAlert .65s ease-in-out infinite alternate;
+}
+@keyframes pulseAlert{from{transform:scale(1)}to{transform:scale(1.04)}}
 .prompt{margin:0;padding:7px 16px;border-radius:10px;background:#110e1ce6;border:1px solid var(--amber);color:var(--amber);font-weight:700;font-size:14px}
 .pbar{width:220px;height:8px;background:#0e0c17;border:1px solid var(--line);border-radius:999px;overflow:hidden}
 .pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--amber),var(--mint))}
