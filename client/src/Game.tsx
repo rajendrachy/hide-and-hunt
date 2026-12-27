@@ -104,7 +104,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     let msg = '';
     if (view.me.item && !p.item) msg = view.me.item === 'stick' ? 'Picked up Wooden Stick! (Blocks 1 hit)' : 'Picked up Shield Charm! (Protects you)';
     else if (p.item && !view.me.item && view.me.invuln) msg = 'Protected! Your gear blocked the hit!';
-    else if (view.me.solo && view.me.lives < p.lives && view.me.lives > 0) msg = `Narrow escape! ${view.me.lives} ${view.me.lives === 1 ? 'life' : 'lives'} left — run & hide!`;
+    else if (!hunter && view.me.lives < p.lives && view.me.lives > 0) msg = `Life lost! ${view.me.lives} ${view.me.lives === 1 ? 'life' : 'lives'} left!`;
+    else if (!hunter && view.me.invuln && view.me.hits > 0 && view.me.lives === p.lives) msg = `Hunter hit you! (1 more hit = lose 1 life)`;
     else if (view.open && !p.open) msg = '100% DONE! Go outside the house to win!';
     else if (fuseDone && !p.fuse) msg = 'Security Fuse Box unlocked!';
     else if (totemDone && !p.totem) msg = 'Hunter Totem destroyed!';
@@ -151,8 +152,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     if (!hunter && me.flares > 0 && me.status === 'active' && !me.rooted) cue('flare', set.current.sound);
     room.send('action', 'flare');
   };
-  const tap = useRef({ jump, useAbility, setTrap, popFlare });
-  tap.current = { jump, useAbility, setTrap, popFlare };
+  const doKill = () => {
+    if (hunter && !me.attackCd && view.phase === 'playing') room.send('action', 'kill');
+  };
+  const tap = useRef({ jump, useAbility, setTrap, popFlare, doKill });
+  tap.current = { jump, useAbility, setTrap, popFlare, doKill };
 
   useEffect(() => {
     scene.current = createScene(canvas.current!, ctl.current, () => viewRef.current,
@@ -176,6 +180,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         if (e.code === 'KeyQ') tap.current.useAbility();
         if (e.code === 'KeyT') tap.current.setTrap();
         if (e.code === 'KeyF') tap.current.popFlare();
+        if (e.code === 'KeyK') tap.current.doKill();
       }
     };
     const lockChange = () => setLocked(document.pointerLockElement === canvas.current);
@@ -209,8 +214,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     ctl.current.jx = dx; ctl.current.jy = -dy; setKnob({ x: dx * r, y: dy * r });
   };
   const pDown = (e: React.PointerEvent) => {
-    if (e.pointerType === 'mouse' && !editing && document.pointerLockElement !== canvas.current) {
-      try { canvas.current?.requestPointerLock?.(); } catch { /* fallback to drag */ }
+    if (e.pointerType === 'mouse' && !editing) {
+      if (document.pointerLockElement === canvas.current) {
+        if (e.button === 0) tap.current.doKill();
+      } else {
+        try { canvas.current?.requestPointerLock?.(); } catch { /* fallback to drag */ }
+      }
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     const stick = e.pointerType !== 'mouse' && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.45;
@@ -330,8 +339,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <div className="hud-pill">
           <strong className="clock">{view.phase === 'prep' ? `PREP ${view.time}s` : clock}</strong>
           <span className="sep" />
-          {me.solo && !hunter ? (
-            <span>{'❤️'.repeat(me.lives)}{'🖤'.repeat(Math.max(0, 3 - me.lives))}</span>
+          {!hunter ? (
+            <span>{'❤️'.repeat(me.lives)}{'🖤'.repeat(Math.max(0, 3 - me.lives))} ({me.hits}/6)</span>
           ) : (
             <span>{view.players.filter(p => p.role === 'survivor' && !['out', 'escaped'].includes(p.status)).length} alive</span>
           )}
@@ -444,7 +453,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <div className="hotbar-wrap">
           <div className={`stamina pc ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
           <div className="hotbar">
-            <div className={`slot ${me.prompt ? 'on' : ''}`}><kbd>E</kbd><span>{hunter ? 'Catch' : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'Hold' : 'Use'}</span></div>
+            <div className={`slot ${me.prompt ? 'on' : ''}`}><kbd>{hunter ? 'K' : 'E'}</kbd><span>{hunter ? (me.attackCd ? 'Wait' : 'Kill') : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'Hold' : 'Use'}</span></div>
             <div className={`slot ${ctl.current.sprint ? 'on' : ''}`}><kbd>Shift</kbd><span>Run Fast</span></div>
             <div className="slot"><kbd>Space</kbd><span>Jump</span></div>
             <div className={`slot ${me.ability ? 'on' : me.cooldown ? 'cd' : ''}`}>
@@ -467,7 +476,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       {!spectator && showTouch && <>
         <div className={`stamina ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
         <div className="stick" style={{ width: settings.stick, height: settings.stick }}><b style={{ transform: `translate(${knob.x}px,${knob.y}px)` }} /></div>
-        {button('use', hunter ? 'Search / Catch' : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'HOLD' : 'Use / Hide', () => { ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
+        {button('use', hunter ? (me.attackCd ? 'Wait' : 'KILL') : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'HOLD' : 'Use / Hide', () => { if (hunter) tap.current.doKill(); else ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
         {button('sprint', 'Run Fast', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
         {button('jump', 'Jump', () => tap.current.jump())}
         {button('ability', me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability, () => tap.current.useAbility(), undefined, me.ability ? 'ready' : '')}

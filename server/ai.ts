@@ -134,8 +134,8 @@ export function stepAiHunter(
     }
   }
 
-  // 5. Catch survivor (respecting post-hit invulnerability & attack cooldown) or occasionally check a nearby wardrobe
-  const catchTarget = activeSurvivors.find(s => s.invuln <= 0 && dist(ai, s) < 1.55 && state.clearLine(ai, s));
+  // 5. Catch/hit survivor (respecting post-hit invulnerability & attack cooldown) or occasionally check a nearby wardrobe
+  const catchTarget = activeSurvivors.find(s => s.invuln <= 0 && dist(ai, s) < 1.95 && state.clearLine(ai, s));
   if (catchTarget && ai.attackCd <= 0) {
     ai.usePressed = true;
   } else if (!seesNow && brain.searchCd <= 0 && ai.attackCd <= 0) {

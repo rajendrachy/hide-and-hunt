@@ -125,6 +125,9 @@ export class Game {
       this.traps.push({ x: p.x, z: p.z, y: p.y, owner: id });
       p.trapCd = 8;
     }
+    if (kind === 'kill' && p.role === 'hunter') {
+      p.usePressed = true;
+    }
     if (kind === 'flare' && p.role === 'survivor' && p.flares > 0 && p.rooted <= 0) {
       p.flares--;
       this.flashes.push({ x: p.x, z: p.z, t: 1.5 });
@@ -398,31 +401,19 @@ export class Game {
 
   private hunterUse(p: Player, pressed: boolean) {
     if (this.phase !== 'playing') return;
-    const target = this.list.find(o => o.role === 'survivor' && o.status === 'active' && o.invuln <= 0 && this.near(o, p, 1.6));
-    const shielded = !target && this.list.some(o => o.role === 'survivor' && o.status === 'active' && o.invuln > 0 && this.near(o, p, 1.6));
-    const spot = this.map.hideSpots.findIndex(s => this.near(s, p, 1.5));
-    p.prompt = target ? 'Catch (35%)' : shielded ? 'Target protected' : spot >= 0 ? 'Search hiding place' : '';
+    const target = this.list.find(o => o.role === 'survivor' && o.status === 'active' && o.invuln <= 0 && this.near(o, p, 2.0));
+    const shielded = !target && this.list.some(o => o.role === 'survivor' && o.status === 'active' && o.invuln > 0 && this.near(o, p, 2.0));
+    const spot = this.map.hideSpots.findIndex(s => this.near(s, p, 1.8));
+    p.prompt = target ? `Kill ${target.name}` : shielded ? 'Target protected' : spot >= 0 ? 'Search hiding place' : '';
     if (!pressed || p.attackCd > 0) return;
     if (target) {
-      p.attackCd = 2.5;
-      if (this.catchRoll() < CFG.catchChance) {
-        this.capture(p, target);
-      } else {
-        target.invuln = 1.2;
-      }
+      p.attackCd = 1.4;
+      this.capture(p, target);
     } else if (spot >= 0) {
-      p.attackCd = 1.5;
+      p.attackCd = 1.4;
       this.say(p, 'search');
       const found = this.list.find(o => o.status === 'hidden' && o.spot === spot);
-      if (found) {
-        if (this.catchRoll() < CFG.catchChance) {
-          this.capture(p, found);
-        } else {
-          found.status = 'active';
-          found.spot = -1;
-          found.invuln = 1.2;
-        }
-      }
+      if (found) this.capture(p, found);
     }
   }
 
@@ -438,21 +429,19 @@ export class Game {
       return;
     }
     s.captures++; hunter.caught++;
-    s.spot = -1; s.y = 0; s.vy = 0; s.rescue = 0; s.rooted = 0;
-    const soloMode = this.list.some(p => p.ai) && this.list.filter(p => p.role === 'survivor').length === 1;
-    if (soloMode && s.captures < 3) {
-      // Solo Second Wind: survive up to 2 hits with brief protection + haste while AI recovers
+    s.spot = -1; s.vy = 0; s.rescue = 0; s.rooted = 0;
+    if (s.captures >= CFG.maxHits) {
+      s.status = 'out';
+      s.captureLeft = 0;
+    } else {
+      // 2 hits = 1 life lost; 6 hits = dead (out). Grant brief hit recovery so player can run.
       s.status = 'active';
       s.captureLeft = 0;
-      s.invuln = 5;
-      hunter.attackCd = 4;
-      hunter.rooted = 1.8;
-      this.say(hunter, 'caught');
-      return;
+      s.invuln = CFG.rescueInvuln;
+      if (hunter.ai) hunter.attackCd = 2.6;
     }
-    s.status = s.captures >= 3 ? 'out' : 'captured';
-    s.captureLeft = CFG.capture;
-    this.say(hunter, 'caught'); this.say(s, 'help');
+    this.say(hunter, 'caught');
+    if (s.status === 'out') this.say(s, 'help');
   }
 
   private checkDoor() {
@@ -532,7 +521,7 @@ export class Game {
         trapCd: Math.ceil(me.trapCd), trapsLeft: hunter ? Math.max(0, CFG.maxTraps - this.traps.filter(t => t.owner === id).length) : 0,
         rooted: me.rooted > 0, invuln: me.invuln > 0, haste: me.role === 'survivor' && me.invuln > CFG.rescueInvuln - 1.5,
         item: me.item, flares: me.flares, captureLeft: Math.ceil(me.captureLeft), rematch: me.rematch, advice,
-        lives: Math.max(0, 3 - me.captures), solo: this.list.some(p => p.ai),
+        hits: me.captures, lives: Math.ceil(Math.max(0, CFG.maxHits - me.captures) / 2), solo: this.list.some(p => p.ai),
         reward: this.phase === 'results' ? this.reward(me) : 0,
       },
       players: this.list.map(p => {

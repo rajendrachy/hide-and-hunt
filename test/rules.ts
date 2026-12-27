@@ -33,25 +33,32 @@ function match(n: number) {
   assert.equal(s.status, 'escaped'); assert.equal(g.winner, 'survivors');
   run(g, CFG.results + 1); assert.equal(g.phase, 'lobby');
 }
-// hide, hunter cannot see, search, capture, rescue, anti-camp invuln, timer
+// hide, hunter cannot see, search, 6-hit kill system (2 hits = 1 life, 6 hits = dead)
 {
   const { g, hunters: [h], survivors: [a, b] } = match(3);
   put(h, { x: 0, z: 0 }); put(a, hideSpots[0]); put(b, { x: 10, z: 10 });
   press(g, a); assert.equal(a.status, 'hidden');
   assert.equal(g.view(h.id).players.find(p => p.id === a.id)!.pos, null, 'hidden survivor not sent to hunter');
   put(h, { x: hideSpots[0].x + 1, z: hideSpots[0].z }); press(g, h);
-  assert.equal(a.status, 'captured');
-  put(h, { x: 0, z: 0 }); put(b, { x: a.x + 1, z: a.z }); press(g, b, CFG.rescue + 0.3);
-  assert.equal(a.status, 'active', 'rescued');
-  assert.ok(g.view(a.id).me.invuln, 'rescued survivor gets brief protection');
-  assert.equal(g.view(a.id).me.captureLeft, 0, 'capture timer cleared on rescue');
-  // Hunter cannot immediately tunnel/re-capture during post-rescue protection
-  put(b, { x: 10, z: 10 }); put(h, { x: a.x + 1, z: a.z }); press(g, h);
-  assert.equal(a.status, 'active', 'post-rescue protection blocks instant re-capture');
+  assert.equal(a.captures, 1, '1st hit counted');
+  assert.equal(g.view(a.id).me.lives, 3, 'still 3 lives after 1 hit');
+  assert.ok(g.view(a.id).me.invuln, 'brief protection after hit');
+  // Hunter cannot immediately hit again during protection
+  put(h, { x: a.x + 1, z: a.z }); g.action(h.id, 'kill'); run(g, 0.1);
+  assert.equal(a.captures, 1, 'protection blocks instant 2nd hit');
+  // 2nd hit removes 1st life (3 -> 2 lives)
   run(g, CFG.rescueInvuln + 0.2);
-  put(a, { x: 1, z: 0 }); put(b, { x: 10, z: 10 }); put(h, { x: 1.5, z: 0 }); press(g, h);
-  assert.equal(a.status, 'captured');
-  run(g, CFG.capture + 1); assert.equal(a.status, 'out');
+  put(h, { x: a.x + 1, z: a.z }); g.action(h.id, 'kill'); run(g, 0.1);
+  assert.equal(a.captures, 2, '2nd hit counted');
+  assert.equal(g.view(a.id).me.lives, 2, '2 hits removes 1 life');
+  // Hits 3..6 eliminate survivor (0 lives, status out)
+  for (let hit = 3; hit <= 6; hit++) {
+    run(g, CFG.rescueInvuln + 0.2);
+    put(h, { x: a.x + 1, z: a.z }); g.action(h.id, 'kill'); run(g, 0.1);
+    assert.equal(a.captures, hit);
+  }
+  assert.equal(a.status, 'out', '6 hits kills player');
+  assert.equal(g.view(a.id).me.lives, 0);
 }
 // thin-wall clearLine, trapped cannot hide, fast rematch
 {
@@ -141,20 +148,14 @@ console.log('maps: passed');
   run(g, 1.5);
   assert.ok(surv.y >= 3.2, 'survivor climbs staircase onto 2nd floor');
 }
-// 35% hunter catching capacity & survivor higher running capacity
+// 100% hunter Kill button & survivor higher running capacity
 {
   assert.ok(CFG.sprint > CFG.hunterSprint, 'survivor sprints faster than hunter');
   const { g, hunters: [h], survivors: [s] } = match(2);
   put(h, { x: 0, z: 0 }); put(s, { x: 1, z: 0 });
-  g.catchRoll = () => 0.36; // >= 0.35 -> miss / survivor slips away
-  press(g, h);
-  assert.equal(s.status, 'active', '65% slip-away keeps survivor active');
-  assert.ok(s.invuln > 0, 'slip-away grants brief protection');
-  run(g, 2.7);
-  g.catchRoll = () => 0.34; // < 0.35 -> 35% catch succeeds
-  put(h, { x: 0, z: 0 }); put(s, { x: 1, z: 0 });
-  press(g, h);
-  assert.equal(s.status, 'captured', '35% catch succeeds when roll < 0.35');
+  g.action(h.id, 'kill'); run(g, 0.1);
+  assert.equal(s.captures, 1, 'hunter Kill button hits survivor');
+  assert.equal(g.view(s.id).me.lives, 3, 'still 3 lives after 1 hit');
 }
 // auto-catch key, stick defense, bell distraction, workPct, and escape outside
 {
@@ -168,9 +169,13 @@ console.log('maps: passed');
   put(s, stickSpawn); run(g, 0.1);
   assert.equal(s.item, 'stick', 'auto-grabs wooden stick');
   put(h, { x: s.x + 1, z: s.z }); press(g, h);
-  assert.equal(s.status, 'active', 'stick blocks hunter capture');
+  assert.equal(s.status, 'active', 'stick blocks hunter hit');
   assert.equal(s.item, '', 'stick consumed on block');
   assert.ok(h.rooted > 0, 'hunter stunned when blocked by stick');
+  // Without stick, hunter hits survivor (after 3.5s stun/cooldown)
+  run(g, 3.6);
+  put(h, { x: s.x + 1, z: s.z }); g.action(h.id, 'kill'); run(g, 0.1);
+  assert.equal(s.captures, 1);
   // Ring distraction bell
   put(h, { x: 0, z: -12 });
   put(s, g.map.bells[0]); press(g, s);
@@ -212,21 +217,18 @@ console.log('maps: passed');
   assert.equal(g.phase, 'playing');
   run(g, 2);
   assert.ok(Math.hypot(ai.x - aiStart.x, ai.z - aiStart.z) > 1, 'AI hunter patrols/moves during match');
-  // 1st hit in solo triggers Second Wind (5s invuln, AI pauses, 2 lives left)
+  // 2 hits = 1 life lost; 6 hits = dead
+  for (let hit = 1; hit <= 5; hit++) {
+    run(g, 3);
+    put(ai, { x: 0, z: 0 }); put(solo, { x: 1, z: 0 });
+    run(g, 0.2);
+    assert.equal(g.phase, 'playing', `hit ${hit} does not end solo match`);
+    assert.equal(g.view(solo.id).me.lives, Math.ceil((6 - hit) / 2));
+  }
+  run(g, 3);
   put(ai, { x: 0, z: 0 }); put(solo, { x: 1, z: 0 });
   run(g, 0.2);
-  assert.equal(g.phase, 'playing', '1st hit does not instant-end solo match');
-  assert.equal(g.view(solo.id).me.lives, 2, '2 lives remaining after 1st hit');
-  assert.ok(g.view(solo.id).me.invuln, 'solo survivor gets protection after 1st hit');
-  // 2nd and 3rd hits eliminate solo survivor
-  run(g, 5.2);
-  put(ai, { x: 0, z: 0 }); put(solo, { x: 1, z: 0 });
-  run(g, 0.2);
-  assert.equal(g.view(solo.id).me.lives, 1, '1 life remaining after 2nd hit');
-  run(g, 5.2);
-  put(ai, { x: 0, z: 0 }); put(solo, { x: 1, z: 0 });
-  run(g, 0.2);
-  assert.equal(g.phase, 'results', '3rd capture ends solo match');
+  assert.equal(g.phase, 'results', '6th hit ends solo match');
   assert.equal(g.winner, 'hunters');
   g.requestRematch(solo.id);
   assert.ok(g.time <= 1.5, 'solo rematch immediately speeds up return');
