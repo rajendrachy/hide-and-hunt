@@ -6,7 +6,7 @@ const { generators, hideSpots } = MAPS.mansion;
 import { CFG } from '../shared/rules';
 
 const run = (g: Game, s: number) => { for (let i = 0; i < s * 30; i++) g.tick(1 / 30); };
-const put = (p: Player, at: { x: number; z: number }) => Object.assign(p, { x: at.x, z: at.z });
+const put = (p: Player, at: { x: number; z: number; y?: number }) => Object.assign(p, { x: at.x, z: at.z, y: at.y ?? 0, vy: 0 });
 const press = (g: Game, p: Player, hold = 0.1) => { g.setInput(p.id, { use: true }); run(g, hold); g.setInput(p.id, { use: false }); run(g, 0.05); };
 function match(n: number) {
   const g = new Game();
@@ -24,7 +24,7 @@ function match(n: number) {
   put(hunters[0], { x: 0, z: -12 });
   for (const k of g.keys.slice(0, 3)) { put(s, k); press(g, s); }
   assert.equal(g.keyCount, 3);
-  for (const gen of generators) { put(s, { x: gen.x, z: gen.z }); press(g, s, CFG.repair + 0.5); }
+  for (const gen of g.map.generators) { put(s, gen); press(g, s, CFG.repair + 0.5); }
   put(s, g.map.fuseBox); press(g, s, 6.5);
   put(s, g.map.totem); press(g, s, 6.5);
   put(s, g.map.evidence); run(g, 0.1);
@@ -99,22 +99,22 @@ console.log('rules: all passed');
   g.time = CFG.frenzy - 1; assert.ok(g.view(s.id).frenzy);
   console.log('events: passed');
 }
-// every map: all objectives reachable from the start, and voting picks the winner
+// every map: all objectives (including upper floors via stairs) reachable from the start, and voting picks the winner
 for (const id of MAP_IDS) {
-  const map = MAPS[id], S = 0.5, seen = new Set<string>(), todo: Pt[] = [survivorSpawns[0]], reached: Pt[] = [];
+  const map = MAPS[id], S = 0.75, seen = new Set<string>(), todo: { x: number; z: number; y: number }[] = [{ x: survivorSpawns[0].x, z: survivorSpawns[0].z, y: 0 }], reached: { x: number; z: number; y: number }[] = [];
   while (todo.length) {
     const c = todo.pop()!;
     for (const [dx, dz] of [[S, 0], [-S, 0], [0, S], [0, -S]]) {
-      const n = { x: c.x + dx, z: c.z + dz }, k = `${Math.round(n.x / S)},${Math.round(n.z / S)}`;
-      if (seen.has(k) || n.x < BOUNDS.minX || n.x > BOUNDS.maxX || n.z < BOUNDS.minZ || n.z > BOUNDS.maxZ) continue;
-      const m = { x: n.x, z: n.z, y: 0, vy: 0 };
-      step(m, 0, 0, 0, 0, false, map);
-      if (Math.hypot(m.x - n.x, m.z - n.z) > 0.01) continue;
-      seen.add(k); todo.push(n); reached.push(n);
+      const m = { x: c.x, z: c.z, y: c.y, vy: 0 };
+      step(m, dx / S, dz / S, S / 0.1, 0.1, false, map);
+      const k = `${Math.round(m.x / S)},${Math.round(m.z / S)},${Math.round(m.y / 1.5)}`;
+      if (seen.has(k) || m.x < BOUNDS.minX || m.x > BOUNDS.maxX || m.z < BOUNDS.minZ || m.z > BOUNDS.maxZ) continue;
+      if (Math.hypot(m.x - c.x, m.z - c.z) < S * 0.5) continue;
+      seen.add(k); todo.push({ x: m.x, z: m.z, y: m.y }); reached.push({ x: m.x, z: m.z, y: m.y });
     }
   }
   for (const t of [...map.hideSpots, ...map.keySpawns, ...map.generators, map.fuseBox, map.totem, map.evidence, ...hunterSpawns, ...survivorSpawns, { x: 29, z: 0 }])
-    assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.5), `${id}: unreachable ${t.x},${t.z}`);
+    assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.6 && Math.abs(r.y - (t.y ?? 0)) < 1.5), `${id}: unreachable ${t.x},${t.z},${t.y ?? 0}`);
   const g = new Game(); g.add('a', 'A', 'runner'); g.add('b', 'B', 'medic'); g.vote('a', id); g.vote('b', id); g.start();
   assert.equal(g.map.id, id);
 }
@@ -135,11 +135,11 @@ console.log('maps: passed');
   g.setInput(surv.id, { mx: 1, sprint: true });
   run(g, 1);
   assert.ok(surv.x > -27, 'survivor enters house once prep ends');
-  // Multi-floor climb: walk up ramp from Floor 1 (y=0) onto Floor 2 (y=3.2)
-  surv.x = -14; surv.z = -15; surv.y = 0; surv.vy = 0;
+  // Multi-floor climb: walk up stairs from Floor 1 (y=0) onto Floor 2 (y=3.4)
+  surv.x = -25; surv.z = -15; surv.y = 0; surv.vy = 0;
   g.setInput(surv.id, { mx: 1, mz: 0, sprint: true });
-  run(g, 1.2);
-  assert.ok(surv.y >= 3.0, 'survivor climbs staircase onto 2nd floor');
+  run(g, 1.5);
+  assert.ok(surv.y >= 3.2, 'survivor climbs staircase onto 2nd floor');
 }
 // 35% hunter catching capacity & survivor higher running capacity
 {
@@ -183,7 +183,7 @@ console.log('maps: passed');
   assert.ok(h.rooted >= 2 && g.flashes.length === 1, 'flare stuns nearby hunter and spawns flash ring');
   // Complete remaining keys, gens, fuse box, totem, evidence -> 100% -> escape outside west yard
   for (const k of g.keys.slice(1, 3)) { put(s, k); run(g, 0.1); }
-  for (const gen of generators) { put(s, gen); press(g, s, CFG.repair + 0.5); }
+  for (const gen of g.map.generators) { put(s, gen); press(g, s, CFG.repair + 0.5); }
   put(s, g.map.fuseBox); press(g, s, 6.5);
   put(s, g.map.totem); press(g, s, 6.5);
   put(s, g.map.evidence); run(g, 0.1);

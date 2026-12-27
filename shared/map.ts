@@ -45,34 +45,47 @@ const lamps = P([
 ]);
 const bells = P([[-18, -2], [2, 2.5], [16, -15], [16, 15]]);
 const itemSpawns = P([[-22, -10], [-8, 12], [8, -12], [22, 16], [-12, -12], [22, -16]]);
-const fuseBox: Pt = { x: 25, z: -21 };
-const totem: Pt = { x: 25, z: 21 };
-const evidence: Pt = { x: 2, z: -21 };
+const fuseBox: Pt = { x: 14, z: 0, y: 6.8 };
+const totem: Pt = { x: 2, z: 0, y: 13.6 };
+const evidence: Pt = { x: 8, z: -6, y: 10.2 };
+const multiGens: Pt[] = [
+  { x: -19, z: -20, y: 0 },
+  { x: 20, z: -15, y: 3.4 },
+  { x: -6, z: 6, y: 10.2 },
+];
 
-// Walkable 2nd, 3rd, and 4th floor decks + connecting stair ramps for grand 4-story exploration
+// Full 5-Floor House: Ground (0) -> Floor 2 (3.4) -> Floor 3 (6.8) -> Floor 4 (10.2) -> Floor 5 (13.6)
 const multiFloorDecks: Deck[] = [
-  // Floor 2 (y = 3.2): North & South overlooking balconies
-  { x: 0, z: -15, w: 20, d: 10, y: 3.2 },
-  { x: 0, z: 15, w: 20, d: 10, y: 3.2 },
-  // Floor 3 (y = 6.4): Central high sky-bridge & east tower deck
-  { x: 0, z: 0, w: 14, d: 24, y: 6.4 },
-  // Floor 4 (y = 9.6): Top lookout penthouse deck
-  { x: 0, z: 0, w: 10, d: 10, y: 9.6 },
+  // Floor 2 (y = 3.4): huge north, south & east wings
+  { x: 1, z: -15, w: 50, d: 14, y: 3.4 },
+  { x: 1, z: 15, w: 50, d: 14, y: 3.4 },
+  { x: 20, z: 0, w: 12, d: 16, y: 3.4 },
+  // Floor 3 (y = 6.8): north, south & central bridge
+  { x: 1, z: -12, w: 40, d: 12, y: 6.8 },
+  { x: 1, z: 12, w: 40, d: 12, y: 6.8 },
+  { x: 14, z: 0, w: 14, d: 14, y: 6.8 },
+  // Floor 4 (y = 10.2): large upper gallery
+  { x: 2, z: 0, w: 30, d: 28, y: 10.2 },
+  // Floor 5 (y = 13.6): top penthouse / rooftop lookout
+  { x: 2, z: 0, w: 18, d: 18, y: 13.6 },
 ];
 const multiFloorRamps: Ramp[] = [
-  // Ground (0) -> Floor 2 (3.2) on North & South
-  { x1: -14, z1: -15, y1: 0, x2: -9.5, z2: -15, y2: 3.2, hw: 1.8 },
-  { x1: -14, z1: 15, y1: 0, x2: -9.5, z2: 15, y2: 3.2, hw: 1.8 },
-  // Floor 2 (3.2) -> Floor 3 (6.4)
-  { x1: 0, z1: -12, y1: 3.2, x2: 0, z2: -8, y2: 6.4, hw: 1.8 },
-  { x1: 0, z1: 12, y1: 3.2, x2: 0, z2: 8, y2: 6.4, hw: 1.8 },
-  // Floor 3 (6.4) -> Floor 4 (9.6)
-  { x1: -6.5, z1: 0, y1: 6.4, x2: -4.2, z2: 0, y2: 9.6, hw: 1.6 },
+  // Stairs: Ground (0) -> Floor 2 (3.4)
+  { x1: -25, z1: -15, y1: 0, x2: -19, z2: -15, y2: 3.4, hw: 2.0 },
+  { x1: -25, z1: 15, y1: 0, x2: -19, z2: 15, y2: 3.4, hw: 2.0 },
+  // Stairs: Floor 2 (3.4) -> Floor 3 (6.8)
+  { x1: -12, z1: -13, y1: 3.4, x2: -6, z2: -13, y2: 6.8, hw: 2.0 },
+  { x1: -12, z1: 13, y1: 3.4, x2: -6, z2: 13, y2: 6.8, hw: 2.0 },
+  // Stairs: Floor 3 (6.8) -> Floor 4 (10.2)
+  { x1: 14, z1: -10, y1: 6.8, x2: 14, z2: -5, y2: 10.2, hw: 2.0 },
+  { x1: 14, z1: 10, y1: 6.8, x2: 14, z2: 5, y2: 10.2, hw: 2.0 },
+  // Stairs: Floor 4 (10.2) -> Floor 5 (13.6)
+  { x1: -11, z1: 0, y1: 10.2, x2: -5.5, z2: 0, y2: 13.6, hw: 1.9 },
 ];
 
 export const MAPS: Record<MapId, MapDef> = {
   mansion: {
-    id: 'mansion', name: 'Grand 4-Story Mansion', info: 'Huge 4-story estate with wings, halls & towers',
+    id: 'mansion', name: 'Grand 5-Floor Mansion', info: 'Huge 5-story estate with staircases & halls',
     walls: [...outer,
       // Grand central corridor walls with wide archways
       H(-28, -20, -5), H(-15, -3, -5), H(3, 15, -5), H(21, 30, -5),
@@ -92,7 +105,7 @@ export const MAPS: Record<MapId, MapDef> = {
       F(-19, 14, 3, 4), F(-6, 15, 4.5, 2), F(6, 15, 4.5, 2), F(20, 14, 4, 1.8),
       F(-14, 0, 1.6, 1.6), F(14, 0, 1.6, 1.6),
     ],
-    hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
+    hideSpots: corners, keySpawns: keys, generators: multiGens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
     decks: multiFloorDecks, ramps: multiFloorRamps,
     theme: { sky: 0x0a0710, floor: ['#6b4a35', '#2b1c14'], wall: ['#6d5a70', '#54435a'], prop: ['#7a3b32', '#3a1a16'], hide: ['#4c3322', '#1d120b'], light: [1, 0.76, 0.46] },
   },
@@ -109,7 +122,7 @@ export const MAPS: Record<MapId, MapDef> = {
       F(x - 2, -13, 1.6, 0.8), F(x + 2, -13, 1.6, 0.8),
       F(x - 2, -17, 1.6, 0.8), F(x + 2, -17, 1.6, 0.8),
     ]).concat([F(-18, 14, 7, 1.2), F(0, 14, 7, 1.2), F(18, 14, 7, 1.2)]),
-    hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
+    hideSpots: corners, keySpawns: keys, generators: multiGens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
     decks: multiFloorDecks, ramps: multiFloorRamps,
     theme: { sky: 0x060b0c, floor: ['#5b6660', '#353d39'], wall: ['#62756b', '#4a5a52'], prop: ['#7b6a45', '#3d3320'], hide: ['#3f5561', '#1c2a31'], light: [0.7, 0.95, 0.82] },
   },
@@ -133,14 +146,14 @@ export const MAPS: Record<MapId, MapDef> = {
       ].map(([x, z]): Box => ({ x, z, w: 1.0, d: 1.0, h: 5.5 })),
     ],
     furniture: [F(-17, -15, 3.2, 1.1), F(14, -14, 3.2, 1.1), F(-16, 14, 3.2, 1.1), F(15, 14, 3.2, 1.1), F(0, 0, 1.8, 1.8)],
-    hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
+    hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox: { x: 25, z: -21, y: 0 }, totem: { x: 14, z: -14.5, y: 6.4 }, evidence: { x: 14, z: -14.5, y: 3.2 },
     decks: [
       { x: 14, z: -14.5, w: 10, d: 8, y: 3.2 },
       { x: 14, z: -14.5, w: 6, d: 6, y: 6.4 },
     ],
     ramps: [
-      { x1: 6, z1: -14.5, y1: 0, x2: 9.5, z2: -14.5, y2: 3.2, hw: 1.6 },
-      { x1: 14, z1: -10.5, y1: 3.2, x2: 14, z2: -12.5, y2: 6.4, hw: 1.5 },
+      { x1: 6, z1: -14.5, y1: 0, x2: 10.5, z2: -14.5, y2: 3.2, hw: 1.6 },
+      { x1: 14, z1: -11, y1: 3.2, x2: 14, z2: -14.5, y2: 6.4, hw: 1.6 },
     ],
     theme: { sky: 0x08101c, floor: ['#3c4a30', '#232e1c'], wall: ['#4a3a2c', '#2b2119'], prop: ['#5b4a34', '#2e2418'], hide: ['#2f4a2c', '#152414'], light: [0.62, 0.76, 1] },
   },
@@ -159,7 +172,7 @@ export const MAPS: Record<MapId, MapDef> = {
       F(-21, 15, 1.6, 3.5), F(-7, 15, 4, 1.4), F(9, 15, 3.5, 1.3), F(22, 14, 3.2, 1.3),
       F(15, 0, 1.5, 1.5),
     ],
-    hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
+    hideSpots: corners, keySpawns: keys, generators: multiGens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
     decks: multiFloorDecks, ramps: multiFloorRamps,
     theme: { sky: 0x110618, floor: ['#4b2848', '#241226'], wall: ['#7a2540', '#441328'], prop: ['#8a5a24', '#3d250d'], hide: ['#2e4668', '#152036'], light: [1, 0.56, 0.85] },
   },

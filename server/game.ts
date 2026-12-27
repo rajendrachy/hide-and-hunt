@@ -311,7 +311,7 @@ export class Game {
     // Auto-catch keys, evidence & protective materials when walking close
     const autoKey = this.keys.find(k => !k.taken && dist(k, p) < 1.15);
     if (autoKey) { autoKey.taken = true; this.keyCount++; this.say(p, 'key'); this.checkDoor(); }
-    if (!this.evidence && dist(this.map.evidence, p) < 1.25) {
+    if (!this.evidence && this.near(this.map.evidence, p, 1.35)) {
       this.evidence = true; p.repaired++; this.checkDoor();
     }
     if (!p.item) {

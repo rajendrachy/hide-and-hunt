@@ -77,18 +77,18 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   prepBarrier.position.set(-28, 1.95, 0);
   staticMesh(walls.map(b => bake(boxGeo(b), map)), texture(...theme.wall, map.id === 'forest' ? 'planks' : 'paper'));
   staticMesh(furniture.map(b => bake(boxGeo(b), map, 1.1)), texture(...theme.prop, 'planks'));
-  // Towering 3-4 story upper architecture (stories 2, 3 & 4 above y=4) for grand scale
+  // Towering 5-story upper architecture (stories 2, 3, 4 & 5 above y=4) for grand scale
   if (map.id !== 'forest') {
     const upperStories = [
-      { x: 1, z: -24, w: 58, d: 0.6, h: 8 },
-      { x: 1, z: 24, w: 58, d: 0.6, h: 8 },
-      { x: -28, z: 0, w: 0.6, d: 48, h: 6 },
-      { x: 30, z: 0, w: 0.6, d: 48, h: 8 },
-      // 4-story corner towers
-      { x: -26, z: -22, w: 4, d: 4, h: 11 },
-      { x: 28, z: -22, w: 4, d: 4, h: 11 },
-      { x: -26, z: 22, w: 4, d: 4, h: 11 },
-      { x: 28, z: 22, w: 4, d: 4, h: 11 },
+      { x: 1, z: -24, w: 58, d: 0.6, h: 13 },
+      { x: 1, z: 24, w: 58, d: 0.6, h: 13 },
+      { x: -28, z: 0, w: 0.6, d: 48, h: 11 },
+      { x: 30, z: 0, w: 0.6, d: 48, h: 13 },
+      // 5-story corner towers
+      { x: -26, z: -22, w: 4, d: 4, h: 15 },
+      { x: 28, z: -22, w: 4, d: 4, h: 15 },
+      { x: -26, z: 22, w: 4, d: 4, h: 15 },
+      { x: 28, z: 22, w: 4, d: 4, h: 15 },
     ].map(b => boxGeo(b).translate(0, 4, 0));
     staticMesh(upperStories.map(g => bake(g, map, 0.72)), texture(...theme.wall, 'paper'));
   }
@@ -154,9 +154,9 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     }
   }
 
-  // moonlit windows on the outer walls (multi-story)
+  // moonlit windows on the outer walls (5 stories)
   const pane = own(new THREE.PlaneGeometry(1.4, 1.8)), moonlight = mat(0x8fa8d8, { transparent: true, opacity: 0.55 });
-  if (map.id !== 'forest') for (const x of [-18, -6, 6, 18]) for (const side of [-1, 1]) for (const y of [2.1, 6.2, 9.8]) {
+  if (map.id !== 'forest') for (const x of [-18, -6, 6, 18]) for (const side of [-1, 1]) for (const y of [2.1, 5.5, 8.9, 12.3, 15.5]) {
     const w = add(new THREE.Mesh(pane, moonlight)); w.position.set(x, y, side * 23.65); w.rotation.y = side > 0 ? Math.PI : 0;
   }
   // characters and lantern use cheap lights; the world itself is pre-lit
@@ -196,31 +196,34 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const genRotorGeo = own(new THREE.CylinderGeometry(0.2, 0.2, 0.14, 8).rotateZ(Math.PI / 2));
   const genBeaconGeo = own(new THREE.CylinderGeometry(0.06, 0.06, 3.5, 8));
   const gens = generators.map(s => {
+    const sy = s.y ?? 0;
     const body = add(new THREE.Mesh(genBodyGeo, mat(0x3a464e)));
-    body.position.set(s.x, 0.36, s.z);
+    body.position.set(s.x, sy + 0.36, s.z);
     const top = add(new THREE.Mesh(genTopGeo, mat(0x283138)));
-    top.position.set(s.x, 0.85, s.z);
+    top.position.set(s.x, sy + 0.85, s.z);
     const rotor = add(new THREE.Mesh(genRotorGeo, mat(0x88949e)));
-    rotor.position.set(s.x + 0.52, 0.45, s.z);
+    rotor.position.set(s.x + 0.52, sy + 0.45, s.z);
     const lightMat = mat(0xff3b30, { fog: false });
     const light = add(new THREE.Mesh(own(new THREE.SphereGeometry(0.16, 8, 6)), lightMat));
-    light.position.set(s.x, 1.15, s.z);
+    light.position.set(s.x, sy + 1.15, s.z);
     const beamMat = mat(0xffa73b, { transparent: true, opacity: 0.28, fog: false });
     const beam = add(new THREE.Mesh(genBeaconGeo, beamMat));
-    beam.position.set(s.x, 2.2, s.z);
+    beam.position.set(s.x, sy + 2.2, s.z);
     return { lightMat, rotor, beam };
   });
 
   // Mission 3: Security Fuse Box
+  const fy = map.fuseBox.y ?? 0;
   const fuseBoxMesh = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.85, 1.3, 0.4)), mat(0x3a424d)));
-  fuseBoxMesh.position.set(map.fuseBox.x, 0.65, map.fuseBox.z);
+  fuseBoxMesh.position.set(map.fuseBox.x, fy + 0.65, map.fuseBox.z);
   const fuseLedMat = mat(0xff3b30, { fog: false });
   const fuseLed = add(new THREE.Mesh(own(new THREE.SphereGeometry(0.14, 8, 6)), fuseLedMat));
-  fuseLed.position.set(map.fuseBox.x, 1.45, map.fuseBox.z);
+  fuseLed.position.set(map.fuseBox.x, fy + 1.45, map.fuseBox.z);
 
   // Mission 4: Hunter's Cursed Totem
+  const ty = map.totem.y ?? 0;
   const totemGroup = add(new THREE.Group());
-  totemGroup.position.set(map.totem.x, 0, map.totem.z);
+  totemGroup.position.set(map.totem.x, ty, map.totem.z);
   const totemMat = mat(0xc837ff, { fog: false });
   const totemPillar = new THREE.Mesh(own(new THREE.CylinderGeometry(0.22, 0.34, 1.6, 6)), mat(0x2a1833));
   totemPillar.position.y = 0.8;
@@ -229,8 +232,9 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   totemGroup.add(totemPillar, totemOrb);
 
   // Mission 5: Secret Evidence Folder
+  const ey = map.evidence.y ?? 0;
   const evGroup = add(new THREE.Group());
-  evGroup.position.set(map.evidence.x, 0.85, map.evidence.z);
+  evGroup.position.set(map.evidence.x, ey + 0.85, map.evidence.z);
   evGroup.add(new THREE.Mesh(own(new THREE.BoxGeometry(0.42, 0.08, 0.56)), mat(0xf4efe6, { fog: false })));
   evGroup.add(new THREE.Mesh(own(new THREE.BoxGeometry(0.28, 0.09, 0.14)), mat(0x4de8ff, { fog: false })));
 
@@ -530,7 +534,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     totemOrb.rotation.y = now / 450;
     evGroup.visible = !v.evidence;
     evGroup.rotation.y = now / 600;
-    evGroup.position.y = 0.85 + Math.sin(now / 320) * 0.08;
+    evGroup.position.y = (map.evidence.y ?? 0) + 0.85 + Math.sin(now / 320) * 0.08;
     keys(v.keys, 0.9 + Math.sin(now / 300) * 0.1, o => { o.rotation.y = now / 500; });
     sticksPool(v.items.filter(it => it[2] === 0).map(it => [it[0], it[1]]), 0.55 + Math.sin(now / 340) * 0.08, o => { o.rotation.y = now / 700; });
     shieldsPool(v.items.filter(it => it[2] === 1).map(it => [it[0], it[1]]), 0.65 + Math.sin(now / 320) * 0.08, o => { o.rotation.y = -now / 600; });
