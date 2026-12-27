@@ -525,7 +525,7 @@ export default function App() {
     );
   } else {
     screen = <GameScreen room={room} view={view} viewRef={viewRef} settings={settings} setSettings={setSettings}
-      editing={editing} doneEditing={() => setEditing(false)} onPause={() => setPanel('settings')} micOn={micOn} toggleMic={toggleMic} />;
+      editing={editing} doneEditing={() => setEditing(false)} onPause={() => setPanel('settings')} onExit={leave} micOn={micOn} toggleMic={toggleMic} />;
   }
 
   return <>

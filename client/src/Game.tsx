@@ -9,7 +9,7 @@ import { createScene, Controls } from './scene';
 import { createSound, cue } from './sound';
 import type { BtnId, Settings } from './settings';
 
-type Props = { room: Room; view: View; viewRef: { current: View | null }; settings: Settings; setSettings: (s: Settings) => void; editing: boolean; doneEditing: () => void; onPause: () => void; micOn: boolean; toggleMic: () => void };
+type Props = { room: Room; view: View; viewRef: { current: View | null }; settings: Settings; setSettings: (s: Settings) => void; editing: boolean; doneEditing: () => void; onPause: () => void; onExit: () => void; micOn: boolean; toggleMic: () => void };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const useOrientation = () => {
   const get = () => (innerWidth > innerHeight ? 'landscape' : 'portrait') as 'landscape' | 'portrait';
@@ -18,7 +18,7 @@ const useOrientation = () => {
   return o;
 };
 
-export default function GameScreen({ room, view, viewRef, settings, setSettings, editing, doneEditing, onPause, micOn, toggleMic }: Props) {
+export default function GameScreen({ room, view, viewRef, settings, setSettings, editing, doneEditing, onPause, onExit, micOn, toggleMic }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const ctl = useRef<Controls>({ jx: 0, jy: 0, sprint: false, use: false, yaw: 0, pitch: 0, turn: 0 });
@@ -293,6 +293,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     if (document.pointerLockElement === canvas.current) document.exitPointerLock?.();
     onPause();
   };
+  const exitGame = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    if (document.pointerLockElement === canvas.current) document.exitPointerLock?.();
+    onExit();
+  };
 
   return (
     <div className="game" ref={root}>
@@ -317,6 +322,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             {micOn ? '🎙️ Mic' : '🔇 Mic'}
           </button>
           <button className="small menu-btn" onClick={openPause}>Menu</button>
+          <button className="small exit-btn" onClick={exitGame}>Exit</button>
         </div>
       </header>
 
