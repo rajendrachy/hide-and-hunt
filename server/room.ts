@@ -94,10 +94,28 @@ export class HideRoom extends Room {
   }
 
   onJoin(client: Client, o: any) {
-    this.game.add(client.sessionId, o?.name, o?.char);
+    const uid = typeof o?.uid === 'string' ? o.uid.slice(0, 64) : '';
+    if (uid) {
+      for (const [sid, existingUid] of [...this.uids.entries()]) {
+        if (existingUid === uid && sid !== client.sessionId) {
+          this.clients.find(cl => cl.sessionId === sid)?.leave(4000);
+          this.game.remove(sid);
+          this.uids.delete(sid);
+          if (this.host === sid) this.host = client.sessionId;
+        }
+      }
+    }
+    const baseName = String(o?.name || 'Player').trim().slice(0, 14) || 'Player';
+    let finalName = baseName;
+    let n = 2;
+    while (this.game.list.some(p => p.name.toLowerCase() === finalName.toLowerCase())) {
+      const suffix = `_${n++}`;
+      finalName = baseName.slice(0, 14 - suffix.length) + suffix;
+    }
+    this.game.add(client.sessionId, finalName, o?.char);
     this.game.setHunter(client.sessionId, o?.hunter);
-    if (typeof o?.uid === 'string') this.uids.set(client.sessionId, o.uid.slice(0, 64));
-    this.host ||= client.sessionId;
+    if (uid) this.uids.set(client.sessionId, uid);
+    if (!this.host || !this.game.players.has(this.host)) this.host = client.sessionId;
   }
 
   async onLeave(client: Client, consented: boolean) {
@@ -108,7 +126,8 @@ export class HideRoom extends Room {
     p.input = { ...p.input, mx: 0, mz: 0, use: false, sprint: false };
     if (this.host === p.id) this.host = this.game.list.find(o => !o.ai && o.connected)?.id ?? this.host;
     try {
-      if (consented) throw new Error('left');
+      // Only hold spot for reconnection during an active match; in lobby remove immediately so no ghost remains.
+      if (consented || this.game.phase === 'lobby') throw new Error('left');
       await this.allowReconnection(client, CFG.reconnect);
       p.connected = true;
     } catch {

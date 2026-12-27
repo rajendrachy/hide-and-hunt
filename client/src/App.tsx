@@ -127,14 +127,17 @@ export default function App() {
     saveAuth(null); setAuth(null); setPanel(''); setXp(null);
   };
 
-  async function connect(kind: 'quick' | 'create' | 'join') {
+  async function connect(kind: 'solo' | 'quick' | 'create' | 'join') {
     setBusy(true); setError('');
-    keep('hh-name', name);
-    const opts = { name: name.trim() || auth?.username || 'Player', char, hunter, uid: activeUid };
+    const playerName = auth && !auth.guest ? auth.username : (name.trim() || 'Player');
+    keep('hh-name', playerName);
+    const opts = { name: playerName, char, hunter, uid: activeUid };
     try {
-      attach(kind === 'quick' ? await client.joinOrCreate('hide', opts)
-        : kind === 'create' ? await client.create('hide', { ...opts, private: true })
-        : await client.joinById(code.trim().toUpperCase(), opts));
+      const joined = kind === 'quick' ? await client.joinOrCreate('hide', opts)
+        : (kind === 'create' || kind === 'solo') ? await client.create('hide', { ...opts, private: true })
+        : await client.joinById(code.trim().toUpperCase(), opts);
+      attach(joined);
+      if (kind === 'solo') joined.send('start');
     } catch (e: any) {
       setError(kind === 'join' ? 'Could not join. Check the code, or the room is full or already playing.' : `Could not connect to the server. ${e?.message ?? ''}`);
     } finally { setBusy(false); }
@@ -317,12 +320,21 @@ export default function App() {
           </div>
 
           <div className="field-group">
-            <label className="field-label">Player name</label>
-            <input placeholder="Enter your name" maxLength={14} value={name} onChange={e => setName(e.target.value)} />
+            <label className="field-label">{auth && !auth.guest ? 'Account Name (Unique)' : 'Player name'}</label>
+            <input
+              placeholder="Enter your name"
+              maxLength={14}
+              value={auth && !auth.guest ? auth.username : name}
+              readOnly={!!(auth && !auth.guest)}
+              onChange={e => setName(e.target.value)}
+            />
           </div>
 
-          <button className="primary big-cta" disabled={busy} onClick={() => connect('quick')}>
-            {busy ? 'Connecting…' : 'Play Quick Match'}
+          <button className="primary big-cta" disabled={busy} onClick={() => connect('solo')}>
+            {busy ? 'Connecting…' : 'Play Solo (vs AI Hunter)'}
+          </button>
+          <button disabled={busy} onClick={() => connect('quick')}>
+            Play Quick Match (Online)
           </button>
 
           <div className="split-actions">
