@@ -1,0 +1,416 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MAPS, exitDoor, Box, MapDef } from '../../shared/map';
+import { LINES, LineId } from '../../shared/chars';
+import { buildCharacter, animate, disposeCharacters, Rig } from './characters';
+import { step, CFG } from '../../shared/rules';
+import type { View } from '../../server/game';
+import type { Quality } from './settings';
+
+export type Controls = { jx: number; jy: number; sprint: boolean; use: boolean; yaw: number; pitch: number; turn?: number };
+const PRESET = { low: { scale: 0.6, cap: 30, far: 17 }, balanced: { scale: 0.78, cap: 60, far: 24 }, high: { scale: 1, cap: 60, far: 34 } };
+
+function texture(base: string, line: string, kind: 'planks' | 'paper') {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = line;
+  if (kind === 'planks') for (let y = 0; y < 256; y += 32) { g.fillRect(0, y, 256, 3); g.fillRect((y * 5) % 256, y, 3, 32); }
+  else for (let x = 0; x < 256; x += 42) { g.fillRect(x, 0, 6, 256); for (let y = 20; y < 256; y += 64) g.fillRect(x + 20, y, 8, 14); }
+  for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.25})`; g.fillRect(Math.random() * 256, Math.random() * 256, 3, 3); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Lighting is computed once into vertex colours, so there are no real-time lights or shadows. */
+function bake(g: THREE.BufferGeometry, map: MapDef, tint = 1) {
+  const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    let l = 0;
+    for (const s of map.lamps) {
+      const d = Math.hypot(x - s.x, (y - 2.6) * 0.6, z - s.z);
+      l += Math.max(0, 1 - d / 9) ** 2 * 2.2;
+    }
+    const shade = (Math.abs(n.getX(i)) > 0.5 ? 0.8 : 1) * tint * (y < 0.05 && n.getY(i) === 0 ? 0.6 : 1);
+    const [r, gr, b] = map.theme.light;
+    col.set([(0.13 + l * r) * shade, (0.12 + l * gr) * shade, (0.2 + l * b) * shade], i * 3);
+    const side = Math.abs(n.getY(i)) > 0.5;
+    uv.setXY(i, (side ? x : x + z) / 3, (side ? z : y) / 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+const boxGeo = (b: Box) => {
+  const g = new THREE.BoxGeometry(b.w, b.h, b.d, Math.ceil(b.w), 3, Math.ceil(b.d));
+  g.translate(b.x, b.h / 2, b.z);
+  return g;
+};
+
+export function createScene(canvas: HTMLCanvasElement, controls: Controls, getView: () => View | null,
+  send: (input: object) => void, quality: () => Quality, onDowngrade: () => void, getWatch: () => number = () => 0) {
+  const map = MAPS[getView()?.map ?? 'mansion'], { walls, furniture, hideSpots, generators, lamps, theme } = map;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(theme.sky);
+  const fog = new THREE.Fog(theme.sky, 4, 24); scene.fog = fog;
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 60);
+  camera.rotation.order = 'YXZ';
+  const owned: { dispose(): void }[] = [];
+  const own = <T extends { dispose(): void }>(x: T) => (owned.push(x), x);
+  const mat = (color: number, extra: THREE.MeshBasicMaterialParameters = {}) => own(new THREE.MeshBasicMaterial({ color, ...extra }));
+  const add = <T extends THREE.Object3D>(o: T) => (scene.add(o), o);
+
+  const staticMesh = (geos: THREE.BufferGeometry[], tex: THREE.Texture) => {
+    const merged = own(mergeGeometries(geos));
+    geos.forEach(g => g.dispose());
+    add(new THREE.Mesh(merged, own(new THREE.MeshBasicMaterial({ map: own(tex), vertexColors: true }))));
+  };
+  const floor = new THREE.PlaneGeometry(42, 30, 63, 45); floor.rotateX(-Math.PI / 2);
+  staticMesh([bake(floor, map)], texture(...theme.floor, 'planks'));
+  staticMesh(walls.map(b => bake(boxGeo(b), map)), texture(...theme.wall, map.id === 'forest' ? 'planks' : 'paper'));
+  staticMesh(furniture.map(b => bake(boxGeo(b), map, 1.1)), texture(...theme.prop, 'planks'));
+  // Detailed wardrobes (cabinet body + crown trim + double-door divider)
+  const wardrobeGeos = hideSpots.map(s => {
+    const parts = [
+      boxGeo({ x: s.x, z: s.z, w: 0.9, d: 0.9, h: 2.0 }),
+      boxGeo({ x: s.x, z: s.z, w: 1.0, d: 1.0, h: 0.12 }).translate(0, 1.96, 0),
+      boxGeo({ x: s.x, z: s.z, w: 0.06, d: 0.94, h: 1.8 }),
+      boxGeo({ x: s.x, z: s.z, w: 0.94, d: 0.06, h: 1.8 }),
+    ];
+    const g = mergeGeometries(parts);
+    parts.forEach(p => p.dispose());
+    return bake(g, map, 0.85);
+  });
+  staticMesh(wardrobeGeos, texture(...theme.hide, 'planks'));
+
+  // Forest tree canopies above eye level
+  if (map.id === 'forest') {
+    const canopies = walls.filter(b => b.w < 1 && b.d < 1).map(b => {
+      const c1 = new THREE.ConeGeometry(1.7, 2.2, 7).translate(b.x, 3.8, b.z);
+      const c2 = new THREE.ConeGeometry(1.25, 1.8, 7).translate(b.x, 4.9, b.z);
+      const g = mergeGeometries([c1, c2]); c1.dispose(); c2.dispose();
+      return bake(g, map, 1.2);
+    });
+    if (canopies.length) staticMesh(canopies, texture('#1d3d1b', '#122611', 'paper'));
+  }
+  // Carnival festoon bulbs along the midway booths
+  if (map.id === 'carnival') {
+    const bulbGeo = own(new THREE.SphereGeometry(0.11, 6, 4));
+    const bulbColors = [0xff4d7a, 0xffd34d, 0x4de8ff];
+    const bulbMats = bulbColors.map(c => mat(c, { fog: false }));
+    let bi = 0;
+    for (let x = -15; x <= 15; x += 3) for (const z of [-3.75, 3.75]) {
+      const b = add(new THREE.Mesh(bulbGeo, bulbMats[bi++ % bulbMats.length]));
+      b.position.set(x, 2.75, z);
+    }
+  }
+
+  // moonlit windows on the outer walls
+  const pane = own(new THREE.PlaneGeometry(1.1, 1.3)), moonlight = mat(0x8fa8d8, { transparent: true, opacity: 0.55 });
+  if (map.id !== 'forest') for (const x of [-12, -2, 9]) for (const side of [-1, 1]) {
+    const w = add(new THREE.Mesh(pane, moonlight)); w.position.set(x, 1.8, side * 13.78); w.rotation.y = side > 0 ? Math.PI : 0;
+    const bar = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.08, 1.3, 0.02)), mat(0x120c0c))); bar.position.set(x, 1.8, side * 13.76);
+  }
+  // characters and lantern use cheap lights; the world itself is pre-lit
+  const hemi = add(new THREE.HemisphereLight(0x9aa4d0, 0x24141a, 0.95));
+  const moonDir = add(new THREE.DirectionalLight(0x9cb4eb, 0.85));
+  moonDir.position.set(8, 14, -6);
+  const lantern = add(new THREE.PointLight(0xffb060, 6.5, 10, 1.4));
+  const dust = own(new THREE.BufferGeometry());
+  dust.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Array.from({ length: 360 }, (_, i) => i % 3 === 1 ? Math.random() * 2.8 : (Math.random() - 0.5) * 14)), 3));
+  const motes = add(new THREE.Points(dust, own(new THREE.PointsMaterial({ color: 0xffd9a8, size: 0.025, transparent: true, opacity: 0.6 }))));
+
+  // Exit door, frame & illuminated EXIT sign
+  const door = add(new THREE.Mesh(own(boxGeo(exitDoor)), mat(0x7a1f28)));
+  const frameMat = mat(0x2a2533);
+  for (const z of [-2.15, 2.15]) add(new THREE.Mesh(own(new THREE.BoxGeometry(0.55, 3.2, 0.3)), frameMat)).position.set(18, 1.6, z);
+  add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 0.35, 4.6)), frameMat)).position.set(18, 3.15, 0);
+  const signCanvas = document.createElement('canvas'); signCanvas.width = 256; signCanvas.height = 96;
+  const signCtx = signCanvas.getContext('2d')!;
+  const signTex = own(new THREE.CanvasTexture(signCanvas)); signTex.colorSpace = THREE.SRGBColorSpace;
+  const drawSign = (open: boolean) => {
+    signCtx.fillStyle = open ? '#0d2b18' : '#2b0b12'; signCtx.fillRect(0, 0, 256, 96);
+    signCtx.strokeStyle = open ? '#55f298' : '#ff4d5a'; signCtx.lineWidth = 6; signCtx.strokeRect(4, 4, 248, 88);
+    signCtx.fillStyle = open ? '#7dffb2' : '#ff6b76'; signCtx.font = 'bold 42px sans-serif';
+    signCtx.textAlign = 'center'; signCtx.textBaseline = 'middle';
+    signCtx.fillText(open ? 'EXIT OPEN' : 'LOCKED', 128, 49);
+    signTex.needsUpdate = true;
+  };
+  drawSign(false);
+  const exitSign = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.18, 0.65, 1.8)), own(new THREE.MeshBasicMaterial({ map: signTex, fog: false }))));
+  exitSign.position.set(17.7, 3.45, 0);
+  let lastOpenSign = false;
+
+  const lampGeo = own(new THREE.SphereGeometry(0.12, 6, 4)), lampMat = mat(0xffd9a0);
+  for (const l of lamps) add(new THREE.Mesh(lampGeo, lampMat)).position.set(l.x, 2.8, l.z);
+  const genBodyGeo = own(new THREE.BoxGeometry(1.1, 0.72, 0.7));
+  const genTopGeo = own(new THREE.BoxGeometry(0.8, 0.28, 0.5));
+  const genRotorGeo = own(new THREE.CylinderGeometry(0.2, 0.2, 0.14, 8).rotateZ(Math.PI / 2));
+  const genBeaconGeo = own(new THREE.CylinderGeometry(0.06, 0.06, 3.5, 8));
+  const gens = generators.map(s => {
+    const body = add(new THREE.Mesh(genBodyGeo, mat(0x3a464e)));
+    body.position.set(s.x, 0.36, s.z);
+    const top = add(new THREE.Mesh(genTopGeo, mat(0x283138)));
+    top.position.set(s.x, 0.85, s.z);
+    const rotor = add(new THREE.Mesh(genRotorGeo, mat(0x88949e)));
+    rotor.position.set(s.x + 0.52, 0.45, s.z);
+    const lightMat = mat(0xff3b30, { fog: false });
+    const light = add(new THREE.Mesh(own(new THREE.SphereGeometry(0.16, 8, 6)), lightMat));
+    light.position.set(s.x, 1.15, s.z);
+    const beamMat = mat(0xffa73b, { transparent: true, opacity: 0.28, fog: false });
+    const beam = add(new THREE.Mesh(genBeaconGeo, beamMat));
+    beam.position.set(s.x, 2.2, s.z);
+    return { lightMat, rotor, beam };
+  });
+
+  // Pools: objects are reused and only shown or hidden.
+  const pool = (n: number, make: () => THREE.Object3D) => {
+    const items = Array.from({ length: n }, () => { const o = add(make()); o.visible = false; return o; });
+    return (list: number[][], y: number, each?: (o: THREE.Object3D, i: number) => void) => items.forEach((o, i) => {
+      o.visible = i < list.length;
+      if (o.visible) { o.position.set(list[i][0], y, list[i][1]); each?.(o, i); }
+    });
+  };
+  // Ornate 3D key geometry (bow + shaft + two teeth)
+  const keyParts = [
+    new THREE.TorusGeometry(0.14, 0.04, 6, 12).translate(-0.18, 0, 0),
+    new THREE.BoxGeometry(0.36, 0.06, 0.06).translate(0.08, 0, 0),
+    new THREE.BoxGeometry(0.06, 0.14, 0.05).translate(0.16, -0.07, 0),
+    new THREE.BoxGeometry(0.06, 0.11, 0.05).translate(0.25, -0.055, 0),
+  ];
+  const keyGeo = own(mergeGeometries(keyParts)); keyParts.forEach(p => p.dispose());
+  const keyMat = mat(0xffd34d, { fog: false });
+  const keyHaloGeo = own(new THREE.RingGeometry(0.28, 0.36, 16).rotateX(-Math.PI / 2));
+  const keyHaloMat = mat(0xffd34d, { transparent: true, opacity: 0.45, fog: false, side: THREE.DoubleSide });
+  const keys = pool(5, () => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(keyGeo, keyMat));
+    const halo = new THREE.Mesh(keyHaloGeo, keyHaloMat); halo.position.y = -0.78;
+    g.add(halo);
+    return g;
+  });
+
+  // Spiky bear-trap geometry
+  const trapParts = [
+    new THREE.TorusGeometry(0.42, 0.055, 4, 10).rotateX(Math.PI / 2),
+    new THREE.ConeGeometry(0.06, 0.16, 4).translate(0.36, 0.08, 0),
+    new THREE.ConeGeometry(0.06, 0.16, 4).translate(-0.36, 0.08, 0),
+    new THREE.ConeGeometry(0.06, 0.16, 4).translate(0, 0.08, 0.36),
+    new THREE.ConeGeometry(0.06, 0.16, 4).translate(0, 0.08, -0.36),
+  ];
+  const trapGeo = own(mergeGeometries(trapParts)); trapParts.forEach(p => p.dispose());
+  const trapMat = mat(0xb8c0cc);
+  const traps = pool(6, () => new THREE.Mesh(trapGeo, trapMat));
+
+  const noiseGeo = own(new THREE.OctahedronGeometry(0.3)), noiseMat = mat(0xff4d5a, { depthTest: false, fog: false, transparent: true, opacity: 0.85 });
+  const noises = pool(40, () => { const m = new THREE.Mesh(noiseGeo, noiseMat); m.renderOrder = 2; return m; });
+  const rescueGeo = own(new THREE.CylinderGeometry(0.14, 0.28, 5, 8));
+  const rescueMat = mat(0xff3848, { depthTest: false, fog: false, transparent: true, opacity: 0.38 });
+  const rescueBeacons = pool(9, () => { const m = new THREE.Mesh(rescueGeo, rescueMat); m.renderOrder = 1; return m; });
+
+  type Avatar = { rig: Rig; key: string; to: THREE.Vector3; yaw: number; bubble?: THREE.Sprite; until: number };
+  const avatars = new Map<string, Avatar>();
+  const makeBubble = (text: string) => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#f4efe6'; g.beginPath(); g.roundRect(4, 4, 504, 88, 24); g.fill();
+    g.fillStyle = '#17111c'; g.font = 'bold 32px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 50, 480);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, fog: false }));
+    sprite.scale.set(2.2, 0.41, 1); sprite.renderOrder = 3;
+    return sprite;
+  };
+  const dropBubble = (a: Avatar) => {
+    if (!a.bubble) return;
+    scene.remove(a.bubble); a.bubble.material.map?.dispose(); a.bubble.material.dispose(); a.bubble = undefined;
+  };
+  const removeAvatar = (id: string) => { const a = avatars.get(id)!; dropBubble(a); scene.remove(a.rig.root); avatars.delete(id); };
+
+  function syncAvatars(v: View, dt: number, self: { x: number; z: number; y: number; yaw: number; speed: number } | null) {
+    const seen = new Set<string>();
+    for (const p of v.players) {
+      const mine = p.id === v.me.id;
+      const pos = mine ? (self ? [self.x, self.z, self.y, self.yaw] : null) : p.pos;
+      if (!pos || p.status === 'hidden') continue;
+      seen.add(p.id);
+      const [x, z, y, yaw] = pos;
+      const key = p.role + (p.role === 'hunter' ? p.hunter : p.char);
+      let a = avatars.get(p.id);
+      if (a && a.key !== key) { removeAvatar(p.id); a = undefined; }
+      if (!a) {
+        const rig = buildCharacter(p.role, p.role === 'hunter' ? p.hunter : p.char);
+        add(rig.root); rig.root.position.set(x, y, z); rig.root.rotation.y = yaw;
+        avatars.set(p.id, a = { rig, key, to: new THREE.Vector3(), yaw, until: 0 });
+      }
+      a.to.set(x, y, z); a.yaw = yaw;
+      const root = a.rig.root, k = mine ? 1 : Math.min(1, dt * 12);
+      const before = { x: root.position.x, z: root.position.z };
+      root.position.lerp(a.to, k); // interpolate towards the latest server position
+      root.rotation.y += Math.atan2(Math.sin(a.yaw - root.rotation.y), Math.cos(a.yaw - root.rotation.y)) * Math.min(1, dt * 12);
+      const speed = mine ? self!.speed : Math.hypot(root.position.x - before.x, root.position.z - before.z) / Math.max(dt, 0.001);
+      animate(a.rig, dt, speed, { down: p.status === 'captured', hit: p.hit, hunter: p.role === 'hunter' });
+      if (a.bubble) {
+        if (performance.now() > a.until) dropBubble(a);
+        else a.bubble.position.set(root.position.x, root.position.y + 2.35, root.position.z);
+      }
+    }
+    for (const id of [...avatars.keys()]) if (!seen.has(id)) removeAvatar(id);
+  }
+
+  /** Third-person camera that stops in front of walls instead of passing through. */
+  const eye = new THREE.Vector3(), want = new THREE.Vector3(), at = new THREE.Vector3();
+  const blocked = (p: THREE.Vector3) => walls.some(b => p.y < b.h && Math.abs(p.x - b.x) < b.w / 2 + 0.2 && Math.abs(p.z - b.z) < b.d / 2 + 0.2);
+  function follow(x: number, y: number, z: number) {
+    const dist = camera.aspect < 1 ? 3.4 : 3, cp = Math.cos(controls.pitch);
+    eye.set(x, y + 1.7, z);
+    want.set(x + Math.sin(controls.yaw) * dist * cp, y + 2.3 - Math.sin(controls.pitch) * dist, z + Math.cos(controls.yaw) * dist * cp);
+    want.y = Math.max(0.3, Math.min(want.y, 3.6));
+    let t = 1;
+    for (let i = 1; i <= 16; i++) if (blocked(at.lerpVectors(eye, want, i / 16))) { t = (i - 1) / 16; break; }
+    camera.position.lerpVectors(eye, want, t);
+    camera.rotation.set(controls.pitch - 0.1, controls.yaw, 0);
+    return t;
+  }
+
+  const me = { x: 0, z: 0, y: 0, vy: 0 };
+  const history = new Map<number, { x: number; z: number }>();
+  let facing = 0, canJump = false;
+  let lastView: View | null = null, lastPhase = '', seq = 0, sendClock = 0;
+  let scale = 0.78, preset: Quality | '' = '', frames = 0, fpsClock = 0, slow = 0;
+
+  const resize = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * scale);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h || 1;
+    camera.fov = w < h ? 82 : 68;
+    camera.updateProjectionMatrix();
+  };
+  const observer = new ResizeObserver(resize); observer.observe(canvas);
+
+  let raf = 0, last = performance.now();
+  function frame(now: number) {
+    raf = requestAnimationFrame(frame);
+    const q = quality(), cfg = PRESET[q];
+    if (now - last < 1000 / cfg.cap - 4) return;
+    const dt = Math.min((now - last) / 1000, 0.1); last = now;
+    if (q !== preset) { preset = q; scale = cfg.scale; slow = 0; resize(); }
+
+    frames++; fpsClock += dt;
+    if (fpsClock >= 2) {
+      const fps = frames / fpsClock; frames = 0; fpsClock = 0;
+      if (fps < 27) {
+        if (scale > 0.5) { scale = Math.max(0.5, scale - 0.08); resize(); }
+        else if (++slow >= 2 && q === 'high') onDowngrade();
+      } else if (fps > Math.min(cfg.cap, 45) - 2 && scale < cfg.scale) { scale = Math.min(cfg.scale, scale + 0.04); resize(); }
+    }
+
+    const v = getView();
+    if (!v) return;
+    if (controls.turn) controls.yaw += controls.turn * dt * 2.4;
+    const m = v.me, spectating = m.status === 'out' || m.status === 'escaped';
+    if (v.phase !== lastPhase) {
+      if (v.phase === 'prep' || !lastPhase) {
+        Object.assign(me, { x: m.x, z: m.z, y: 0, vy: 0 });
+        controls.yaw = m.role === 'hunter' ? Math.PI / 2 : -Math.PI / 2; controls.pitch = -0.05; facing = controls.yaw; history.clear();
+      }
+      lastPhase = v.phase;
+    }
+    const fresh = v !== lastView; lastView = v;
+    const rooted = m.rooted || (m.role === 'hunter' && v.phase === 'prep');
+    canJump = m.status === 'active' && !rooted;
+    if (m.status !== 'active') Object.assign(me, { x: m.x, z: m.z, y: 0, vy: 0 });
+    else {
+      if (fresh) {
+        const h = history.get(m.seq) ?? me;
+        const ex = m.x - h.x, ez = m.z - h.z;
+        if (Math.hypot(ex, ez) > 2) { me.x = m.x; me.z = m.z; history.clear(); }
+        else { me.x += ex * 0.15; me.z += ez * 0.15; for (const s of history.values()) { s.x += ex * 0.15; s.z += ez * 0.15; } }
+      }
+    }
+    const from = { x: me.x, z: me.z };
+    const c = Math.cos(controls.yaw), s = Math.sin(controls.yaw);
+    const mx = c * controls.jx - s * controls.jy, mz = -s * controls.jx - c * controls.jy;
+    const hunter = m.role === 'hunter';
+    const myChar = v.players.find(p => p.id === m.id)?.char;
+    const adrenaline = myChar === 'runner' && !hunter && m.ability;
+    const sprint = controls.sprint && (adrenaline || !m.tired);
+    if (m.status === 'active' && !rooted) {
+      const rescueHaste = !hunter && m.haste ? CFG.rescueHaste : 0;
+      let speed = sprint
+        ? (hunter ? CFG.hunterSprint : CFG.sprint) + (adrenaline ? 1 : 0) + rescueHaste
+        : (hunter ? CFG.hunterWalk : CFG.walk) + rescueHaste;
+      if (hunter && v.frenzy) speed += CFG.frenzyBoost;
+      step(me, mx, mz, speed, dt, v.open, map);
+    }
+    sendClock += dt;
+    if (sendClock >= 0.05) {
+      sendClock = 0; seq++;
+      send({ mx, mz, sprint: controls.sprint, use: controls.use, yaw: controls.yaw, seq });
+      history.set(seq, { x: me.x, z: me.z }); history.delete(seq - 60);
+    }
+
+    const moved = Math.hypot(me.x - from.x, me.z - from.z) / Math.max(dt, 0.001);
+    if (Math.hypot(mx, mz) > 0.2) facing = Math.atan2(-mx, -mz);
+    syncAvatars(v, dt, spectating || m.status === 'hidden' ? null : { x: me.x, z: me.z, y: me.y, yaw: facing, speed: moved });
+
+    const repaired = v.gens.filter(g => g >= 1).length;
+    hemi.intensity = v.blackout ? 0.55 : 0.85 + repaired * 0.24;
+    lantern.position.set(me.x - Math.sin(controls.yaw) * 0.5, 1.6 + me.y, me.z - Math.cos(controls.yaw) * 0.5);
+    lantern.intensity = v.blackout ? 2 : 5 + Math.sin(now / 90) * 0.5 + Math.sin(now / 37) * 0.3;
+    lampMat.color.setHex(repaired === 0 && Math.sin(now / 130) + Math.sin(now / 47) > 1.3 ? 0x5a4020 : 0xffd9a0);
+    motes.position.set(me.x, Math.sin(now / 2500) * 0.15, me.z);
+    // blackout closes the view in; generators brighten range; frenzy turns the darkness red
+    const far = v.blackout ? 7 : PRESET[q].far + repaired * 1.5;
+    fog.far = THREE.MathUtils.lerp(fog.far, far, dt * (v.blackout ? 8 : 2));
+    fog.color.setHex(v.frenzy ? 0x1c0408 : theme.sky); (scene.background as THREE.Color).copy(fog.color);
+    door.position.y = THREE.MathUtils.lerp(door.position.y, v.open ? 3.2 : 0, dt * 2);
+    if (v.open !== lastOpenSign) { lastOpenSign = v.open; drawSign(v.open); }
+    v.gens.forEach((g, i) => {
+      gens[i].lightMat.color.setHex(g >= 1 ? 0x3ddc84 : g > 0 ? 0xffb020 : 0xff3b30);
+      gens[i].beam.visible = g < 1;
+      if (g > 0) gens[i].rotor.rotation.x += dt * (g >= 1 ? 9 : 4);
+    });
+    keys(v.keys, 0.9 + Math.sin(now / 300) * 0.1, o => { o.rotation.y = now / 500; });
+    traps(v.traps, 0.06);
+    const pulseScale = 1 + Math.sin(now / 110) * 0.25;
+    noises(v.noises, 2.2, o => { o.scale.setScalar(pulseScale); });
+    const captured = !hunter || spectating ? v.players.filter(p => p.status === 'captured' && p.pos).map(p => [p.pos![0], p.pos![1]]) : [];
+    rescueBeacons(captured, 2.5, o => { o.scale.set(1 + Math.sin(now / 180) * 0.15, 1, 1 + Math.sin(now / 180) * 0.15); });
+
+    const baseFov = camera.aspect < 1 ? 82 : 68;
+    const wantFov = baseFov + (adrenaline && sprint && moved > 0.5 ? 7 : 0);
+    if (Math.abs(camera.fov - wantFov) > 0.05) { camera.fov = THREE.MathUtils.lerp(camera.fov, wantFov, dt * 6); camera.updateProjectionMatrix(); }
+
+    const mineAvatar = avatars.get(m.id);
+    if (spectating) {
+      const alive = v.players.filter(p => p.pos && p.status !== 'hidden');
+      const t = alive[getWatch() % (alive.length || 1)];
+      if (t?.pos) camera.position.set(t.pos[0] + Math.sin(controls.yaw) * 1.8, (t.pos[2] ?? 0) + 2.8, t.pos[1] + Math.cos(controls.yaw) * 1.8);
+      else camera.position.set(0, 12, 8);
+      camera.rotation.set(-0.55, controls.yaw, 0);
+    } else if (m.status === 'hidden') {
+      camera.position.set(me.x, 1.5, me.z); camera.rotation.set(controls.pitch, controls.yaw, 0);
+    } else {
+      const t = follow(me.x, me.y, me.z);
+      if (mineAvatar) mineAvatar.rig.root.visible = t > 0.25;
+    }
+    renderer.render(scene, camera);
+  }
+  raf = requestAnimationFrame(frame);
+
+  return {
+    jump: () => { if (canJump && me.y === 0) me.vy = 5; },
+    bubble: (id: string, line: LineId) => {
+      const a = avatars.get(id);
+      if (!a) return;
+      dropBubble(a); a.bubble = makeBubble(LINES[line]); a.until = performance.now() + 2600; add(a.bubble);
+    },
+    dispose() {
+      cancelAnimationFrame(raf); observer.disconnect();
+      for (const id of [...avatars.keys()]) removeAvatar(id);
+      disposeCharacters(); owned.forEach(o => o.dispose()); renderer.dispose();
+    },
+  };
+}

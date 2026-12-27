@@ -1,0 +1,385 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Room } from 'colyseus.js';
+import type { View } from '../../server/game';
+import { CHARS, HUNTERS } from '../../shared/chars';
+import { MAPS, MAP_IDS } from '../../shared/map';
+import Preview from './Preview';
+import MapArt from './MapArt';
+import { speak } from './voice';
+import type { Profile } from '../../server/db';
+import GameScreen from './Game';
+import { client, uid, remember, remembered, profileUrl } from './net';
+import { load, save, defaultLayout, Settings, Quality } from './settings';
+
+type Snapshot = View & { host: string };
+const stored = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+const lowMemory = ((navigator as any).deviceMemory ?? 4) < 4;
+
+export default function App() {
+  const [room, setRoom] = useState<Room | null>(null);
+  const [view, setView] = useState<Snapshot | null>(null);
+  const viewRef = useRef<View | null>(null);
+  const [name, setName] = useState(() => stored('hh-name', ''));
+  const [char, setChar] = useState(() => stored('hh-char', 'runner'));
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [lost, setLost] = useState(false);
+  const [panel, setPanel] = useState<'' | 'settings' | 'install' | 'profile' | 'friends' | 'characters' | 'help'>('');
+  const [editing, setEditing] = useState(false);
+  const [settings, setS] = useState(load);
+  const setSettings = (s: Settings) => { setS(s); save(s); };
+  const [installer, setInstaller] = useState<any>(null);
+  const [xp, setXp] = useState<Profile | null>(null);
+  const leaving = useRef(false);
+  const [hunter, setHunterId] = useState(() => stored('hh-hunter', 'warden'));
+  const [tab, setTab] = useState<'survivor' | 'hunter'>('survivor');
+
+  useEffect(() => { const c = new URLSearchParams(location.search).get('room'); if (c) setCode(c.toUpperCase().slice(0, 5)); }, []);
+  useEffect(() => {
+    const f = (e: Event) => { e.preventDefault(); setInstaller(e); };
+    addEventListener('beforeinstallprompt', f);
+    return () => removeEventListener('beforeinstallprompt', f);
+  }, []);
+  useEffect(() => { if (!room) fetch(profileUrl).then(r => r.json()).then(setXp).catch(() => {}); }, [room]);
+  useEffect(() => { if (view?.phase && view.phase !== 'results') setError(''); }, [view?.phase]);
+
+  function attach(r: Room) {
+    leaving.current = false;
+    remember(r); setRoom(r); setError(''); setLost(false); setPanel('');
+    r.onMessage('say', () => {});
+    r.onMessage('s', (v: Snapshot) => { viewRef.current = v; setView(v); remember(r); });
+    r.onMessage('pong', () => {});
+    r.onLeave(async () => {
+      if (leaving.current) return;
+      setLost(true);
+      const token = r.reconnectionToken;
+      for (let i = 0; i < 18; i++) {
+        await new Promise(res => setTimeout(res, 2000));
+        if (leaving.current) return;
+        try { return attach(await client.reconnect(token)); } catch { /* keep trying */ }
+      }
+      reset('Connection lost. You were removed from the match.');
+    });
+  }
+  function reset(message = '') {
+    remember(null); setRoom(null); setView(null); viewRef.current = null; setLost(false); setPanel(''); setEditing(false); setError(message);
+  }
+  const leave = () => { leaving.current = true; room?.leave(true); reset(); };
+
+  useEffect(() => {
+    const token = remembered();
+    if (!token) return;
+    setBusy(true);
+    client.reconnect(token).then(attach).catch(() => remember(null)).finally(() => setBusy(false));
+  }, []);
+
+  async function connect(kind: 'quick' | 'create' | 'join') {
+    setBusy(true); setError('');
+    keep('hh-name', name);
+    const opts = { name: name.trim() || 'Player', char, hunter, uid };
+    try {
+      attach(kind === 'quick' ? await client.joinOrCreate('hide', opts)
+        : kind === 'create' ? await client.create('hide', { ...opts, private: true })
+        : await client.joinById(code.trim().toUpperCase(), opts));
+    } catch (e: any) {
+      setError(kind === 'join' ? 'Could not join. Check the code, or the room is full or already playing.' : `Could not connect to the server. ${e?.message ?? ''}`);
+    } finally { setBusy(false); }
+  }
+
+  const say = (text: string, pitch: number, rate: number) => { if (settings.voice) speak(text, pitch, rate); };
+  const pickChar = (id: string) => {
+    setChar(id); keep('hh-char', id); room?.send('char', id);
+    const c = CHARS.find(x => x.id === id)!; say(`I am ${c.name}. ${c.bio}`, c.pitch, c.rate);
+  };
+  const pickHunter = (id: string) => {
+    setHunterId(id); keep('hh-hunter', id); room?.send('hunter', id);
+    const h = HUNTERS.find(x => x.id === id)!; say(`I am ${h.name}.`, h.pitch, h.rate);
+  };
+  const inMatch = view && (view.phase === 'prep' || view.phase === 'playing');
+  const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
+  const myChar = CHARS.find(c => c.id === char) ?? CHARS[0];
+  const myHunter = HUNTERS.find(h => h.id === hunter) ?? HUNTERS[0];
+
+  const charGrid = (
+    <div className="chars">
+      {tab === 'survivor'
+        ? CHARS.map(c => (
+          <button key={c.id} className={char === c.id ? 'on' : ''} onClick={() => pickChar(c.id)}>
+            <div className="char-head"><i style={{ background: hex(c.color) }} /><b>{c.name}</b><span>{c.role}</span></div>
+            <small>{c.ability}: {c.info}</small>
+          </button>
+        ))
+        : HUNTERS.map(h => (
+          <button key={h.id} className={hunter === h.id ? 'on' : ''} onClick={() => pickHunter(h.id)}>
+            <div className="char-head"><i style={{ background: hex(h.eyes) }} /><b>{h.name}</b></div>
+            <small>{h.ability}: {h.info}</small>
+            <small className="muted">{h.bio}</small>
+          </button>
+        ))}
+    </div>
+  );
+
+  const characters = <>
+    <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter }]} height={240} />
+    <div className="tabs">
+      <button className={tab === 'survivor' ? 'on' : ''} onClick={() => setTab('survivor')}>Survivor</button>
+      <button className={tab === 'hunter' ? 'on' : ''} onClick={() => setTab('hunter')}>Hunter</button>
+    </div>
+    {charGrid}
+  </>;
+
+  const invite = async () => {
+    const link = `${location.origin}/?room=${room!.roomId}`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'HIDE & HUNT', text: `Join my room ${room!.roomId}`, url: link });
+      else { await navigator.clipboard.writeText(link); setError('Invite link copied.'); }
+    } catch { /* cancelled */ }
+  };
+
+  const settingsPanel = panel === 'settings' && (
+    <div className="modal"><div>
+      <h2>{inMatch ? 'Paused (the match continues)' : 'Settings'}</h2>
+      <label>Graphics
+        <select value={settings.quality} onChange={e => setSettings({ ...settings, quality: e.target.value as Quality })}>
+          <option value="low">Low (battery saver)</option><option value="balanced">Balanced</option>
+          <option value="high" disabled={lowMemory}>High{lowMemory ? ' (needs 4 GB)' : ''}</option>
+        </select></label>
+      <label>Camera sensitivity<input type="range" min="0.4" max="2.5" step="0.1" value={settings.sens} onChange={e => setSettings({ ...settings, sens: +e.target.value })} /></label>
+      <label>Joystick size<input type="range" min="90" max="180" step="5" value={settings.stick} onChange={e => setSettings({ ...settings, stick: +e.target.value })} /></label>
+      <button onClick={() => setSettings({ ...settings, voice: !settings.voice })}>Character voices: {settings.voice ? 'On' : 'Off'}</button>
+      <button onClick={() => setSettings({ ...settings, sound: !settings.sound })}>Sound effects: {settings.sound ? 'On' : 'Off'}</button>
+      {inMatch && <button onClick={() => { setEditing(true); setPanel(''); }}>Customize touch buttons</button>}
+      <button onClick={() => setSettings({ ...settings, layout: defaultLayout() })}>Reset touch positions</button>
+      {room && <button className="danger-btn" onClick={leave}>Leave match</button>}
+      <button className="primary" onClick={() => setPanel('')}>Close</button>
+    </div></div>
+  );
+
+  const xpVal = xp?.xp ?? 0;
+  const level = 1 + Math.floor(xpVal / 200);
+  const levelPct = Math.round(((xpVal % 200) / 200) * 100);
+
+  let screen;
+  if (!room || !view) {
+    screen = (
+      <main className="shell">
+        <section className="panel-card">
+          <div className="hero-head">
+            <span className="tag">3D MULTIPLAYER HORROR</span>
+            <h1 className="title">HIDE <span>&amp;</span> HUNT</h1>
+            <p className="sub">2–10 players · Collect keys, repair generators, or hunt them down</p>
+          </div>
+
+          <div className="profile-strip">
+            <div>
+              <strong>Level {level}</strong>
+              <span>{xpVal % 200}/200 XP · {xp?.coins ?? 0} coins</span>
+            </div>
+            <div className="xpbar"><i style={{ width: `${levelPct}%` }} /></div>
+          </div>
+
+          <div className="field-group">
+            <label className="field-label">Player name</label>
+            <input placeholder="Enter your name" maxLength={14} value={name} onChange={e => setName(e.target.value)} />
+          </div>
+
+          <button className="primary big-cta" disabled={busy} onClick={() => connect('quick')}>
+            {busy ? 'Connecting…' : 'Play Quick Match'}
+          </button>
+
+          <div className="split-actions">
+            <button disabled={busy} onClick={() => connect('create')}>Create Private Room</button>
+            <div className="row">
+              <input placeholder="CODE" maxLength={5} value={code} onChange={e => setCode(e.target.value.toUpperCase())} />
+              <button disabled={busy || code.length !== 5} onClick={() => connect('join')}>Join</button>
+            </div>
+          </div>
+
+          {error && <p className="error">{error}</p>}
+
+          <div className="nav-grid">
+            <button onClick={() => setPanel('characters')}>Characters</button>
+            <button onClick={() => setPanel('friends')}>Friends</button>
+            <button onClick={() => setPanel('profile')}>Profile</button>
+            <button onClick={() => setPanel('settings')}>Settings</button>
+          </div>
+          <div className="nav-foot">
+            <button onClick={() => setPanel('help')}>How to play &amp; Controls</button>
+            {!matchMedia('(display-mode: standalone)').matches && (
+              <button onClick={async () => {
+                if (installer) { installer.prompt(); await installer.userChoice; setInstaller(null); } else setPanel('install');
+              }}>Install App</button>
+            )}
+          </div>
+        </section>
+
+        <section className="stage-card">
+          <div className="stage-top">
+            <div className="tabs compact">
+              <button className={tab === 'survivor' ? 'on' : ''} onClick={() => setTab('survivor')}>Survivor · {myChar.name}</button>
+              <button className={tab === 'hunter' ? 'on' : ''} onClick={() => setTab('hunter')}>Hunter · {myHunter.name}</button>
+            </div>
+            <span className="hint-pill">Drag to rotate 3D</span>
+          </div>
+
+          {!panel && (
+            <div className="stage-view">
+              <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter }]} height={330} />
+            </div>
+          )}
+
+          <div className="stage-bio">
+            {tab === 'survivor' ? (
+              <>
+                <div className="bio-title">
+                  <i style={{ background: hex(myChar.color) }} />
+                  <div><strong>{myChar.name}</strong><span>{myChar.role}</span></div>
+                  <em className="ability-pill">{myChar.ability}</em>
+                </div>
+                <p>{myChar.bio} — {myChar.info}.</p>
+              </>
+            ) : (
+              <>
+                <div className="bio-title">
+                  <i style={{ background: hex(myHunter.eyes) }} />
+                  <div><strong>{myHunter.name}</strong><span>Hunter</span></div>
+                  <em className="ability-pill red">{myHunter.ability}</em>
+                </div>
+                <p>{myHunter.bio} {myHunter.info}.</p>
+              </>
+            )}
+          </div>
+          <button className="ghost-btn" onClick={() => setPanel('characters')}>Change {tab === 'survivor' ? 'Survivor' : 'Hunter'}</button>
+        </section>
+      </main>
+    );
+  } else if (view.phase === 'lobby') {
+    const mine = view.players.find(p => p.id === view.me.id)!;
+    const isHost = view.host === view.me.id;
+    const allReady = view.players.length >= 2 && view.players.every(p => p.id === view.host || (p.ready && p.connected));
+    screen = (
+      <main className="shell lobby">
+        <section className="panel-card">
+          <div className="room-hero">
+            <div>
+              <span className="tag">PRIVATE / MATCH LOBBY</span>
+              <h1 className="code">{room.roomId}</h1>
+              <p className="sub">{view.players.length}/10 players · {view.players.length >= 6 ? '2 Hunters' : '1 Hunter'}</p>
+            </div>
+            <button className="primary" onClick={invite}>Invite Friends</button>
+          </div>
+          {error && <p className="sub">{error}</p>}
+
+          <h2>Players</h2>
+          <ul className="roster">
+            {view.players.map(p => {
+              const ch = CHARS.find(c => c.id === p.char)!;
+              return (
+                <li key={p.id}>
+                  <span className="roster-name"><i style={{ background: hex(ch.color) }} />{p.name} <small>({ch.name})</small></span>
+                  <em className={!p.connected ? 'warn' : p.id === view.host ? 'host' : p.ready ? 'ready' : ''}>
+                    {!p.connected ? 'reconnecting' : p.id === view.host ? 'HOST' : p.ready ? 'READY' : 'NOT READY'}
+                  </em>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="lobby-actions">
+            {isHost
+              ? <button className="primary big-cta" disabled={!allReady} onClick={() => room.send('start')}>
+                  {view.players.length < 2 ? 'Waiting for players (2+)' : allReady ? 'Start Match' : 'Waiting for Ready'}
+                </button>
+              : <button className="primary big-cta" onClick={() => room.send('ready', !mine.ready)}>
+                  {mine.ready ? 'Cancel Ready' : 'Ready Up'}
+                </button>}
+            <div className="split-actions">
+              <button onClick={() => setPanel('settings')}>Settings</button>
+              <button className="danger-btn" onClick={leave}>Leave Room</button>
+            </div>
+          </div>
+        </section>
+
+        <section className="stage-card">
+          <h2>Vote for Map</h2>
+          <div className="maps">
+            {MAP_IDS.map(id => (
+              <button key={id} className={mine.vote === id ? 'on' : ''} onClick={() => room.send('vote', id)}>
+                <MapArt id={id} />
+                <div className="map-meta">
+                  <b>{MAPS[id].name}</b>
+                  <small>{view.players.filter(p => p.vote === id).length} votes</small>
+                </div>
+              </button>
+            ))}
+          </div>
+          <h2>Loadout</h2>
+          {!panel && characters}
+        </section>
+      </main>
+    );
+  } else if (view.phase === 'results') {
+    const connected = view.players.filter(p => p.connected);
+    const rematches = connected.filter(p => p.rematch).length;
+    const won = (view.me.role === 'hunter') === (view.winner === 'hunters');
+    screen = (
+      <main className="shell results">
+        <section className="panel-card">
+          <span className={`tag ${won ? 'win' : 'lose'}`}>{won ? 'VICTORY' : 'DEFEAT'}</span>
+          <h1 className="title">{view.winner === 'hunters' ? 'The Hunt Is Over' : 'Survivors Escaped'}</h1>
+          <p className="sub">+{view.me.reward} XP · +{Math.floor(view.me.reward / 5)} coins earned</p>
+
+          <ul className="roster">
+            {view.players.map(p => (
+              <li key={p.id}>
+                <span>{p.name}</span>
+                <em>{p.role === 'hunter' ? `Hunter · ${p.caught} caught` : `${p.status === 'escaped' ? 'Escaped' : 'Caught'} · ${p.repaired} repairs · ${p.rescued} rescues`}</em>
+              </li>
+            ))}
+          </ul>
+
+          <button className="primary big-cta" disabled={view.me.rematch} onClick={() => { room.send('rematch'); setError('Rematch requested.'); }}>
+            {view.me.rematch ? `Rematch Ready (${rematches}/${connected.length})` : `Rematch (${rematches}/${connected.length})`}
+          </button>
+          <p className="sub">{error} Returning to lobby in {view.time}s…</p>
+          <button onClick={leave}>Main Menu</button>
+        </section>
+
+        <section className="stage-card">
+          <span className="tag">MATCH WINNERS</span>
+          <Preview interactive figures={view.players.filter(p => (p.role === 'hunter') === (view.winner === 'hunters')).slice(0, 3).map(p => ({ role: p.role, id: p.role === 'hunter' ? p.hunter : p.char }))} height={330} />
+        </section>
+      </main>
+    );
+  } else {
+    screen = <GameScreen room={room} view={view} viewRef={viewRef} settings={settings} setSettings={setSettings}
+      editing={editing} doneEditing={() => setEditing(false)} onPause={() => setPanel('settings')} />;
+  }
+
+  return <>
+    {screen}
+    {settingsPanel}
+    {!room && panel === 'characters' && <div className="modal wide"><div><h2>Characters &amp; Hunters</h2>{characters}<button className="primary" onClick={() => setPanel('')}>Done</button></div></div>}
+    {panel === 'friends' && <div className="modal"><div><h2>Play with Friends</h2>
+      <p>Click <b>Create Private Room</b>, then share the <b>Invite</b> link or 5-letter room code with your friends.</p>
+      <button className="primary" onClick={() => { setPanel(''); connect('create'); }}>Create Private Room</button>
+      <button onClick={() => setPanel('')}>Close</button></div></div>}
+    {panel === 'profile' && <div className="modal"><div><h2>{name || 'Player'}</h2>
+      <p>Level {level} · {xpVal} XP · {xp?.coins ?? 0} coins<br />{xp?.wins ?? 0} wins in {xp?.matches ?? 0} matches ({xp?.matches ? Math.round(((xp?.wins ?? 0) / xp.matches) * 100) : 0}%)</p>
+      <div className="xpbar"><i style={{ width: `${levelPct}%` }} /></div>
+      <ul className="roster">{xp?.history?.map(h => <li key={h.at}><span>{h.role} · {h.won ? 'won' : 'lost'}</span><em>+{h.xp} XP</em></li>)}</ul>
+      <button className="primary" onClick={() => setPanel('')}>Close</button></div></div>}
+    {panel === 'help' && <div className="modal"><div><h2>How to Play</h2>
+      <p><b>Survivors:</b> Find 3 keys and repair 3 generators (hold Use while standing still), then escape through the east door. Rescue captured teammates before the timer runs out—a 3rd capture is final.</p>
+      <p><b>Hunters:</b> Catch survivors, search wardrobes, set up to 3 traps, and use Sense to reveal active survivors. Final minute triggers Frenzy speed!</p>
+      <p><b>Desktop:</b> WASD move · Click view to look (or drag / ← →) · Shift sprint · Space jump · E use · Q ability · T trap.</p>
+      <p><b>Mobile:</b> Left stick move · Drag screen look · Tap buttons (moveable in Settings).</p>
+      <button className="primary" onClick={() => setPanel('')}>Got it</button></div></div>}
+    {panel === 'install' && <div className="modal"><div><h2>Install on your phone</h2>
+      <p>Open this page in Chrome, tap the ⋮ menu, then choose “Add to Home screen” or “Install app”.</p>
+      <button className="primary" onClick={() => setPanel('')}>Got it</button></div></div>}
+    {lost && <div className="modal"><div><h2>Reconnecting…</h2><p>Your place is held for a short time.</p><button onClick={leave}>Leave</button></div></div>}
+  </>;
+}

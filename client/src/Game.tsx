@@ -1,0 +1,280 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Room } from 'colyseus.js';
+import type { View } from '../../server/game';
+import { CHARS, HUNTERS, LINES, CHAT, TIPS, LineId } from '../../shared/chars';
+import { MAPS } from '../../shared/map';
+import MapArt from './MapArt';
+import { speak } from './voice';
+import { createScene, Controls } from './scene';
+import { createSound, cue } from './sound';
+import type { BtnId, Settings } from './settings';
+
+type Props = { room: Room; view: View; viewRef: { current: View | null }; settings: Settings; setSettings: (s: Settings) => void; editing: boolean; doneEditing: () => void; onPause: () => void };
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const useOrientation = () => {
+  const get = () => (innerWidth > innerHeight ? 'landscape' : 'portrait') as 'landscape' | 'portrait';
+  const [o, set] = useState(get);
+  useEffect(() => { const f = () => set(get()); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
+  return o;
+};
+
+export default function GameScreen({ room, view, viewRef, settings, setSettings, editing, doneEditing, onPause }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const ctl = useRef<Controls>({ jx: 0, jy: 0, sprint: false, use: false, yaw: 0, pitch: 0, turn: 0 });
+  const scene = useRef<ReturnType<typeof createScene>>(undefined);
+  const set = useRef(settings); set.current = settings;
+  const pointers = useRef(new Map<number, { kind: 'stick' | 'look'; x: number; y: number }>());
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [locked, setLocked] = useState(false);
+  const [watch, setWatch] = useState(0);
+  const watchRef = useRef(0); watchRef.current = watch;
+  const orient = useOrientation();
+  const sound = useRef(createSound(() => set.current.sound));
+  useEffect(() => { sound.current(view); }, [view]);
+  const me = view.me;
+  const hunter = me.role === 'hunter';
+  const spectator = me.status === 'out' || me.status === 'escaped';
+
+  const [caption, setCaption] = useState('');
+  const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 10);
+  const [tip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
+  useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
+  useEffect(() => {
+    let timer = 0;
+    const off = room.onMessage('say', ({ id, line }: { id: string; line: LineId }) => {
+      const p = viewRef.current?.players.find(x => x.id === id);
+      if (!p) return;
+      const who = p.role === 'hunter' ? HUNTERS.find(h => h.id === p.hunter)! : CHARS.find(c => c.id === p.char)!;
+      setCaption(`${p.role === 'hunter' ? who.name : p.name}: ${LINES[line]}`);
+      clearTimeout(timer); timer = window.setTimeout(() => setCaption(''), 3000);
+      scene.current?.bubble(id, line);
+      if (set.current.voice) speak(LINES[line], who.pitch, who.rate);
+    });
+    return () => { off(); clearTimeout(timer); window.speechSynthesis?.cancel(); };
+  }, [room]);
+
+  const jump = () => {
+    room.send('action', 'jump');
+    if (me.status === 'active' && !me.rooted && !(hunter && view.phase === 'prep')) {
+      scene.current?.jump();
+      cue('jump', set.current.sound);
+    }
+  };
+  const useAbility = () => {
+    if (me.cooldown <= 0 && me.status === 'active' && !(hunter && view.phase === 'prep')) cue('ability', set.current.sound);
+    room.send('action', 'ability');
+  };
+  const setTrap = () => {
+    if (hunter && me.trapCd <= 0 && me.status === 'active' && view.phase === 'playing') cue('trap', set.current.sound);
+    room.send('action', 'trap');
+  };
+  const tap = useRef({ jump, useAbility, setTrap });
+  tap.current = { jump, useAbility, setTrap };
+
+  useEffect(() => {
+    scene.current = createScene(canvas.current!, ctl.current, () => viewRef.current,
+      i => room.send('input', i), () => set.current.quality,
+      () => setSettings({ ...set.current, quality: 'balanced' }), () => watchRef.current);
+    const block = (e: Event) => e.preventDefault();
+    const el = root.current!;
+    for (const t of ['touchmove', 'gesturestart', 'contextmenu', 'dblclick', 'selectstart']) el.addEventListener(t, block, { passive: false });
+
+    const down = new Set<string>();
+    const keys = (e: KeyboardEvent) => {
+      const on = e.type === 'keydown';
+      if (on && e.code === 'Space') e.preventDefault();
+      on ? down.add(e.code) : down.delete(e.code);
+      const c = ctl.current;
+      c.jx = +down.has('KeyD') - +down.has('KeyA'); c.jy = +down.has('KeyW') - +down.has('KeyS');
+      c.turn = +down.has('ArrowLeft') - +down.has('ArrowRight');
+      c.sprint = down.has('ShiftLeft') || down.has('ShiftRight'); c.use = down.has('KeyE');
+      if (on && !e.repeat) {
+        if (e.code === 'Space') tap.current.jump();
+        if (e.code === 'KeyQ') tap.current.useAbility();
+        if (e.code === 'KeyT') tap.current.setTrap();
+      }
+    };
+    const lockChange = () => setLocked(document.pointerLockElement === canvas.current);
+    const mouseMove = (e: MouseEvent) => {
+      if (document.pointerLockElement !== canvas.current) return;
+      const k = 0.0024 * set.current.sens;
+      ctl.current.yaw -= e.movementX * k;
+      ctl.current.pitch = clamp(ctl.current.pitch - e.movementY * k, -0.9, 0.9);
+    };
+    const release = () => {
+      down.clear(); pointers.current.clear();
+      Object.assign(ctl.current, { jx: 0, jy: 0, use: false, sprint: false, turn: 0 });
+      setKnob({ x: 0, y: 0 });
+    };
+    addEventListener('keydown', keys); addEventListener('keyup', keys); addEventListener('blur', release); addEventListener('resize', release);
+    document.addEventListener('pointerlockchange', lockChange); document.addEventListener('mousemove', mouseMove);
+    return () => {
+      removeEventListener('keydown', keys); removeEventListener('keyup', keys); removeEventListener('blur', release); removeEventListener('resize', release);
+      document.removeEventListener('pointerlockchange', lockChange); document.removeEventListener('mousemove', mouseMove);
+      if (document.pointerLockElement === canvas.current) document.exitPointerLock?.();
+      scene.current?.dispose();
+    };
+  }, [room]);
+
+  const stickCentre = () => ({ x: set.current.stick / 2 + 24, y: innerHeight - set.current.stick / 2 - 28 });
+  const moveStick = (x: number, y: number) => {
+    const c = stickCentre(), r = set.current.stick / 2;
+    let dx = (x - c.x) / r, dy = (y - c.y) / r;
+    const l = Math.hypot(dx, dy);
+    if (l > 1) { dx /= l; dy /= l; }
+    ctl.current.jx = dx; ctl.current.jy = -dy; setKnob({ x: dx * r, y: dy * r });
+  };
+  const pDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && !editing && document.pointerLockElement !== canvas.current) {
+      try { canvas.current?.requestPointerLock?.(); } catch { /* fallback to drag */ }
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const stick = e.pointerType !== 'mouse' && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.45;
+    pointers.current.set(e.pointerId, { kind: stick ? 'stick' : 'look', x: e.clientX, y: e.clientY });
+    if (stick) moveStick(e.clientX, e.clientY);
+  };
+  const pMove = (e: React.PointerEvent) => {
+    if (document.pointerLockElement === canvas.current) return;
+    const p = pointers.current.get(e.pointerId);
+    if (!p) return;
+    if (p.kind === 'stick') return moveStick(e.clientX, e.clientY);
+    const k = 0.006 * set.current.sens;
+    ctl.current.yaw -= (e.clientX - p.x) * k;
+    ctl.current.pitch = clamp(ctl.current.pitch - (e.clientY - p.y) * k, -0.9, 0.9);
+    p.x = e.clientX; p.y = e.clientY;
+  };
+  const pUp = (e: React.PointerEvent) => {
+    if (pointers.current.get(e.pointerId)?.kind === 'stick') { ctl.current.jx = ctl.current.jy = 0; setKnob({ x: 0, y: 0 }); }
+    pointers.current.delete(e.pointerId);
+  };
+
+  const button = (id: BtnId, label: string, press: () => void, release?: () => void, extra = '') => {
+    const pos = settings.layout[orient][id];
+    const drag = (e: React.PointerEvent) => {
+      if (!editing || !e.buttons) return;
+      const p = { r: clamp(100 - e.clientX / innerWidth * 100, 6, 70), b: clamp(100 - e.clientY / innerHeight * 100, 6, 80) };
+      setSettings({ ...set.current, layout: { ...set.current.layout, [orient]: { ...set.current.layout[orient], [id]: p } } });
+    };
+    return (
+      <button key={id} className={`act ${id} ${extra}`} style={{ right: `${pos.r}%`, bottom: `${pos.b}%` }}
+        onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); if (!editing) press(); }}
+        onPointerMove={drag} onPointerUp={() => release?.()} onPointerCancel={() => release?.()}>{label}</button>
+    );
+  };
+
+  const ability = hunter ? 'Sense' : CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.ability ?? 'Ability';
+  const clock = `${Math.floor(view.time / 60)}:${String(view.time % 60).padStart(2, '0')}`;
+  const aliveWatch = view.players.filter(p => p.pos && p.status !== 'hidden');
+  const watched = aliveWatch[watch % (aliveWatch.length || 1)];
+  const desktop = typeof matchMedia !== 'undefined' && matchMedia('(pointer: fine)').matches && !('ontouchstart' in window);
+  const showTouch = !desktop || editing;
+
+  const openPause = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    if (document.pointerLockElement === canvas.current) document.exitPointerLock?.();
+    onPause();
+  };
+
+  return (
+    <div className="game" ref={root}>
+      <canvas ref={canvas} onPointerDown={pDown} onPointerMove={pMove} onPointerUp={pUp} onPointerCancel={pUp} />
+      {me.status === 'hidden' && <div className="veil">You are hidden</div>}
+      {view.danger > 0 && <div className="danger" style={{ opacity: view.danger }} />}
+      {!spectator && desktop && <div className="reticle" />}
+
+      <header className="hud">
+        <div className="hud-pill">
+          <strong className="clock">{view.phase === 'prep' ? `PREP ${view.time}s` : clock}</strong>
+          <span className="sep" />
+          <span>{view.players.filter(p => p.role === 'survivor' && !['out', 'escaped'].includes(p.status)).length} alive</span>
+          {desktop && !locked && !editing && <><span className="sep" /><span className="look-tip">Click view to aim</span></>}
+        </div>
+        <button className="small menu-btn" onClick={openPause}>Menu</button>
+      </header>
+
+      <aside className="hud-left">
+        {hunter ? (
+          <ul className="tasks">
+            <li>Keys found <b>{Math.min(view.keyCount, 3)}/3</b></li>
+            <li>Generators on <b>{view.gens.filter(x => x >= 1).length}/3</b></li>
+            <li className={view.open ? 'alert' : ''}>{view.open ? 'Exit is OPEN!' : 'Guard exit & hunt'}</li>
+            <li>Traps ready <b>{me.trapsLeft}/3</b></li>
+          </ul>
+        ) : (
+          <ul className="tasks">
+            <li className={view.keyCount >= 3 ? 'done' : ''}>Find keys <b>{Math.min(view.keyCount, 3)}/3</b></li>
+            <li className={view.gens.every(x => x >= 1) ? 'done' : ''}>Generators <b>{view.gens.filter(x => x >= 1).length}/3</b></li>
+            <li className={view.open ? 'done' : ''}>{view.open ? 'East Exit OPEN' : 'Unlock east exit'}</li>
+          </ul>
+        )}
+        <ul className="team">
+          {view.players.filter(p => p.role === 'survivor').map(p => (
+            <li key={p.id} className={p.status}>
+              <span className="pdot" />{p.name}
+              {p.status !== 'active' && <em>{p.status}</em>}
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      {caption && <p className="caption">{caption}</p>}
+      {!hunter && !spectator && me.status === 'active' && (
+        <details className="chat">
+          <summary>Talk</summary>
+          {CHAT.map(l => <button key={l} onClick={e => { room.send('chat', l); e.currentTarget.closest('details')!.open = false; e.currentTarget.blur(); }}>{LINES[l]}</button>)}
+        </details>
+      )}
+
+      <div className="centre">
+        {view.phase === 'prep' && <p className="banner">{hunter ? 'Wait 15s for survivors to scatter' : 'Scatter & hide! Hunter awakens soon'}</p>}
+        {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}
+        {me.rooted && <p className="banner alert">Caught in a bear trap!</p>}
+        {me.ability && <span className="badge">{ability} active · {me.abilityLeft}s</span>}
+        {me.invuln && <span className="badge safe">Protected!</span>}
+        {view.blackout && <p className="alert">BLACKOUT!</p>}
+        {view.frenzy && <p className="alert">{hunter ? 'FRENZY — Speed Boost!' : 'FINAL MINUTE — Hunter is faster!'}</p>}
+        {spectator && (
+          <div className="spec-box">
+            <span>Spectating {watched ? `${watched.name} (${watched.role})` : 'arena'}</span>
+            <button onClick={e => { e.currentTarget.blur(); setWatch(w => w + 1); }}>Next player</button>
+          </div>
+        )}
+        {me.prompt && <p className="prompt">{desktop ? `[E] ${me.prompt}` : me.prompt}</p>}
+        {me.progress > 0 && <div className="pbar"><i style={{ width: `${Math.round(me.progress * 100)}%` }} /></div>}
+      </div>
+
+      {!spectator && !showTouch && (
+        <div className="hotbar-wrap">
+          <div className={`stamina pc ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
+          <div className="hotbar">
+            <div className={`slot ${me.prompt ? 'on' : ''}`}><kbd>E</kbd><span>{hunter ? 'Catch' : me.status === 'hidden' ? 'Leave' : 'Use'}</span></div>
+            <div className={`slot ${ctl.current.sprint ? 'on' : ''}`}><kbd>Shift</kbd><span>Sprint</span></div>
+            <div className="slot"><kbd>Space</kbd><span>Jump</span></div>
+            <div className={`slot ${me.ability ? 'on' : me.cooldown ? 'cd' : ''}`}>
+              <kbd>Q</kbd><span>{me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability}</span>
+            </div>
+            {hunter && (
+              <div className={`slot ${me.trapCd ? 'cd' : ''}`}>
+                <kbd>T</kbd><span>{me.trapCd ? `${me.trapCd}s` : `Trap (${me.trapsLeft})`}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!spectator && showTouch && <>
+        <div className={`stamina ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
+        <div className="stick" style={{ width: settings.stick, height: settings.stick }}><b style={{ transform: `translate(${knob.x}px,${knob.y}px)` }} /></div>
+        {button('use', hunter ? 'Search / Catch' : me.status === 'hidden' ? 'Leave' : 'Use / Hide', () => { ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
+        {button('sprint', 'Sprint', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
+        {button('jump', 'Jump', () => tap.current.jump())}
+        {button('ability', me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability, () => tap.current.useAbility(), undefined, me.ability ? 'ready' : '')}
+        {hunter && button('trap', me.trapCd ? `${me.trapCd}s` : `Trap (${me.trapsLeft})`, () => tap.current.setTrap())}
+      </>}
+
+      {loading && <div className="loading"><MapArt id={view.map} /><h2>{MAPS[view.map].name}</h2><p>{tip}</p><div className="pbar"><i style={{ width: '75%' }} /></div></div>}
+      {editing && <div className="editbar">Drag the buttons to move them. <button className="primary" onClick={doneEditing}>Done</button></div>}
+    </div>
+  );
+}

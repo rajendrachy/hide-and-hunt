@@ -1,0 +1,104 @@
+import { Room, Client, matchMaker } from '@colyseus/core';
+import { Game } from './game';
+import { addResult } from './db';
+import { CFG, CHARS } from '../shared/rules';
+import { CHAT, LineId } from '../shared/chars';
+
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const code = () => Array.from({ length: 5 }, () => ALPHABET[Math.random() * ALPHABET.length | 0]).join('');
+
+export class HideRoom extends Room {
+  maxClients = CFG.maxPlayers;
+  game = new Game();
+  host = '';
+  private uids = new Map<string, string>();
+  private lastPhase = 'lobby';
+  private chatAt = new Map<string, number>();
+
+  async onCreate(opts: any) {
+    let id = code();
+    while ((await matchMaker.query({ roomId: id })).length) id = code();
+    this.roomId = id;
+    if (opts?.private) await this.setPrivate(true);
+
+    this.onMessage('input', (c, m) => this.game.setInput(c.sessionId, m));
+    this.onMessage('action', (c, m) => this.game.action(c.sessionId, String(m)));
+    this.onMessage('ready', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby') p.ready = !!v; });
+    this.onMessage('char', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby' && CHARS.some(x => x.id === v)) p.char = v; });
+    this.onMessage('start', c => {
+      const others = this.game.list.filter(p => p.id !== this.host);
+      if (c.sessionId === this.host && this.game.canStart() && others.every(p => p.ready)) { this.game.start(); this.lock(); }
+    });
+    this.onMessage('hunter', (c, v) => this.game.setHunter(c.sessionId, v));
+    this.onMessage('vote', (c, v) => { if (this.game.phase === 'lobby') this.game.vote(c.sessionId, v); });
+    this.onMessage('rematch', c => this.game.requestRematch(c.sessionId));
+    this.onMessage('chat', (c, v) => {
+      const p = this.game.players.get(c.sessionId);
+      if (!p || !CHAT.includes(v as LineId) || p.status !== 'active' || p.role !== 'survivor' || Date.now() - (this.chatAt.get(p.id) ?? 0) < 3000) return;
+      this.chatAt.set(p.id, Date.now());
+      this.game.say(p, v as LineId);
+    });
+    this.onMessage('ping', (c, t) => c.send('pong', t));
+
+    let n = 0;
+    this.setSimulationInterval(dt => {
+      this.game.tick(Math.min(dt, 100) / 1000);
+      this.phaseChanged();
+      this.sendSpeech();
+      // 30 Hz simulation; 15 Hz snapshots in a match, 5 Hz in the lobby
+      if (++n % (this.game.phase === 'lobby' ? 6 : 2)) return;
+      for (const c of this.clients) if (this.game.players.has(c.sessionId)) c.send('s', { ...this.game.view(c.sessionId), host: this.host });
+    }, 1000 / 30);
+  }
+
+  /** Survivor lines reach survivors only. The hunter's voice carries to survivors who are close. */
+  private sendSpeech() {
+    for (const say of this.game.says.splice(0)) {
+      const from = this.game.players.get(say.id);
+      if (!from) continue;
+      for (const c of this.clients) {
+        const to = this.game.players.get(c.sessionId);
+        if (!to) continue;
+        const hears = to === from || (from.role === 'survivor' ? to.role === 'survivor' : to.role === 'survivor' && Math.hypot(to.x - from.x, to.z - from.z) < 12);
+        if (hears) c.send('say', say);
+      }
+    }
+  }
+
+  private phaseChanged() {
+    const phase = this.game.phase;
+    if (phase === this.lastPhase) return;
+    this.lastPhase = phase;
+    if (phase === 'results') {
+      for (const p of this.game.list) {
+        const uid = this.uids.get(p.id);
+        if (uid) addResult(uid, this.game.reward(p), (p.role === 'hunter') === (this.game.winner === 'hunters'), p.role).catch(console.error);
+      }
+    }
+    if (phase === 'lobby') this.unlock();
+  }
+
+  onJoin(client: Client, o: any) {
+    this.game.add(client.sessionId, o?.name, o?.char);
+    this.game.setHunter(client.sessionId, o?.hunter);
+    if (typeof o?.uid === 'string') this.uids.set(client.sessionId, o.uid.slice(0, 64));
+    this.host ||= client.sessionId;
+  }
+
+  async onLeave(client: Client, consented: boolean) {
+    const p = this.game.players.get(client.sessionId);
+    if (!p) return;
+    p.connected = false;
+    p.input = { ...p.input, mx: 0, mz: 0, use: false, sprint: false };
+    if (this.host === p.id) this.host = this.game.list.find(o => o.connected)?.id ?? this.host;
+    try {
+      if (consented) throw new Error('left');
+      await this.allowReconnection(client, CFG.reconnect);
+      p.connected = true;
+    } catch {
+      this.game.remove(p.id);
+      this.uids.delete(p.id);
+      if (this.host === p.id) this.host = this.game.list.find(o => o.connected)?.id ?? '';
+    }
+  }
+}

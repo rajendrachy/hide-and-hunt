@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { Game, Player, clearLine } from '../server/game';
+import { MAPS, MAP_IDS, survivorSpawns, hunterSpawns, BOUNDS, Pt } from '../shared/map';
+import { step } from '../shared/rules';
+const { generators, hideSpots } = MAPS.mansion;
+import { CFG } from '../shared/rules';
+
+const run = (g: Game, s: number) => { for (let i = 0; i < s * 30; i++) g.tick(1 / 30); };
+const put = (p: Player, at: { x: number; z: number }) => Object.assign(p, { x: at.x, z: at.z });
+const press = (g: Game, p: Player, hold = 0.1) => { g.setInput(p.id, { use: true }); run(g, hold); g.setInput(p.id, { use: false }); run(g, 0.05); };
+function match(n: number) {
+  const g = new Game();
+  for (let i = 0; i < n; i++) g.add('p' + i, 'P' + i, 'runner');
+  g.start(() => 0.5); g.map = MAPS.mansion; run(g, CFG.prep + 0.2);
+  assert.equal(g.phase, 'playing');
+  const hunters = g.list.filter(p => p.role === 'hunter'), survivors = g.list.filter(p => p.role === 'survivor');
+  return { g, hunters, survivors };
+}
+
+// full survivor win: keys, generators, escape
+{
+  const { g, hunters, survivors: [s] } = match(2);
+  put(hunters[0], { x: 0, z: -12 });
+  for (const k of g.keys.slice(0, 3)) { put(s, k); press(g, s); }
+  assert.equal(g.keyCount, 3);
+  for (const gen of generators) { put(s, { x: gen.x, z: gen.z }); press(g, s, CFG.repair + 0.5); }
+  assert.ok(g.doorOpen, 'door opens');
+  put(s, { x: 17.5, z: 0 }); g.setInput(s.id, { mx: 1 }); run(g, 1);
+  assert.equal(s.status, 'escaped'); assert.equal(g.winner, 'survivors');
+  run(g, CFG.results + 1); assert.equal(g.phase, 'lobby');
+}
+// hide, hunter cannot see, search, capture, rescue, anti-camp invuln, timer
+{
+  const { g, hunters: [h], survivors: [a, b] } = match(3);
+  put(h, { x: 0, z: 0 }); put(a, hideSpots[0]); put(b, { x: 10, z: 10 });
+  press(g, a); assert.equal(a.status, 'hidden');
+  assert.equal(g.view(h.id).players.find(p => p.id === a.id)!.pos, null, 'hidden survivor not sent to hunter');
+  put(h, { x: hideSpots[0].x + 1, z: hideSpots[0].z }); press(g, h);
+  assert.equal(a.status, 'captured');
+  put(h, { x: 0, z: 0 }); put(b, { x: a.x + 1, z: a.z }); press(g, b, CFG.rescue + 0.3);
+  assert.equal(a.status, 'active', 'rescued');
+  assert.ok(g.view(a.id).me.invuln, 'rescued survivor gets brief protection');
+  assert.equal(g.view(a.id).me.captureLeft, 0, 'capture timer cleared on rescue');
+  // Hunter cannot immediately tunnel/re-capture during post-rescue protection
+  put(b, { x: 10, z: 10 }); put(h, { x: a.x + 1, z: a.z }); press(g, h);
+  assert.equal(a.status, 'active', 'post-rescue protection blocks instant re-capture');
+  run(g, CFG.rescueInvuln + 0.2);
+  put(a, { x: 1, z: 0 }); put(b, { x: 10, z: 10 }); put(h, { x: 1.5, z: 0 }); press(g, h);
+  assert.equal(a.status, 'captured');
+  run(g, CFG.capture + 1); assert.equal(a.status, 'out');
+}
+// thin-wall clearLine, trapped cannot hide, fast rematch
+{
+  assert.equal(clearLine({ x: -8, z: -2.65 }, { x: -8, z: -3.35 }, MAPS.mansion.walls), false, 'thin wall blocks short ray');
+  assert.equal(clearLine({ x: -12, z: -1 }, { x: -11, z: 1 }, MAPS.mansion.walls), true, 'open hallway has clear line');
+  const { g, hunters: [h], survivors: [s] } = match(2);
+  put(h, { x: hideSpots[0].x + 2, z: hideSpots[0].z });
+  g.action(h.id, 'trap');
+  put(s, { x: hideSpots[0].x + 2, z: hideSpots[0].z }); run(g, 0.1);
+  assert.ok(s.rooted > 0, 'trap roots survivor');
+  put(s, hideSpots[0]); press(g, s);
+  assert.equal(s.status, 'active', 'rooted survivor cannot teleport into wardrobe');
+  run(g, CFG.match);
+  assert.equal(g.phase, 'results');
+  g.requestRematch(h.id);
+  assert.ok(g.time > 5, 'partial rematch waits');
+  g.requestRematch(s.id);
+  assert.ok(g.time <= 1.5, 'all-connected rematch speeds up lobby return');
+  run(g, 2);
+  assert.equal(g.phase, 'lobby');
+  assert.ok(h.ready && s.ready, 'rematchers stay ready in lobby');
+}
+// no catching through walls, time-out, two hunters for big lobbies, movement limits
+{
+  const { g, hunters: [h], survivors: [s] } = match(2);
+  put(h, { x: -8, z: -2.4 }); put(s, { x: -8, z: -3.6 }); press(g, h);
+  assert.equal(s.status, 'active');
+  put(s, { x: -15, z: 0 }); const x = s.x;
+  g.setInput(s.id, { mx: 999 }); run(g, 1); assert.ok(s.x - x <= CFG.walk + 0.2, 'speed hack clamped');
+  run(g, CFG.match); assert.equal(g.winner, 'hunters');
+  assert.equal(match(10).hunters.length, 2);
+}
+console.log('rules: all passed');
+// blackout, frenzy and danger warning
+{
+  const { g, hunters: [h], survivors: [s] } = match(2);
+  put(h, { x: 0, z: 0 }); put(s, { x: 2, z: 0 });
+  assert.ok(g.view(s.id).danger > 0.7); assert.equal(g.view(h.id).danger, 0);
+  put(s, { x: -15, z: 10 }); assert.equal(g.view(s.id).danger, 0);
+  run(g, 80); assert.ok(g.view(s.id).blackout || g.blackout === 0);
+  g.time = CFG.frenzy - 1; assert.ok(g.view(s.id).frenzy);
+  console.log('events: passed');
+}
+// every map: all objectives reachable from the start, and voting picks the winner
+for (const id of MAP_IDS) {
+  const map = MAPS[id], S = 0.25, seen = new Set<string>(), todo: Pt[] = [survivorSpawns[0]], reached: Pt[] = [];
+  while (todo.length) {
+    const c = todo.pop()!;
+    for (const [dx, dz] of [[S, 0], [-S, 0], [0, S], [0, -S]]) {
+      const n = { x: c.x + dx, z: c.z + dz }, k = `${Math.round(n.x / S)},${Math.round(n.z / S)}`;
+      if (seen.has(k) || n.x < BOUNDS.minX || n.x > BOUNDS.maxX || n.z < BOUNDS.minZ || n.z > BOUNDS.maxZ) continue;
+      const m = { x: n.x, z: n.z, y: 0, vy: 0 };
+      step(m, 0, 0, 0, 0, false, map);
+      if (Math.hypot(m.x - n.x, m.z - n.z) > 0.01) continue;
+      seen.add(k); todo.push(n); reached.push(n);
+    }
+  }
+  for (const t of [...map.hideSpots, ...map.keySpawns, ...map.generators, ...hunterSpawns, ...survivorSpawns, { x: 17, z: 0 }])
+    assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.2), `${id}: unreachable ${t.x},${t.z}`);
+  const g = new Game(); g.add('a', 'A', 'runner'); g.add('b', 'B', 'medic'); g.vote('a', id); g.vote('b', id); g.start();
+  assert.equal(g.map.id, id);
+}
+console.log('maps: passed');

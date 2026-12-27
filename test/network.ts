@@ -1,0 +1,58 @@
+/** Real server, real WebSocket clients (test clients only; the game has no bots). */
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { Client, Room } from 'colyseus.js';
+
+const port = 2999;
+const tsxCli = path.resolve('node_modules/tsx/dist/cli.mjs');
+const server = spawn(process.execPath, [tsxCli, 'server/index.ts'], {
+  env: { ...process.env, PORT: String(port) },
+  stdio: ['ignore', 'pipe', 'inherit'],
+  detached: process.platform !== 'win32',
+});
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+const views = new Map<Room, any>();
+const watch = (r: Room) => { r.onMessage('s', v => views.set(r, v)); r.onMessage('pong', () => {}); return r; };
+try {
+  await new Promise((r, rej) => {
+    server.once('error', rej);
+    server.stdout!.on('data', d => String(d).includes('HIDE') && r(0));
+  });
+  const client = new Client(`ws://localhost:${port}`);
+  const host = watch(await client.create('hide', { private: true, name: 'Host' }));
+  assert.match(host.roomId, /^[A-Z2-9]{5}$/);
+  const others: Room[] = [];
+  for (let i = 0; i < 9; i++) others.push(watch(await client.joinById(host.roomId, { name: 'G' + i })));
+  await assert.rejects(client.joinById(host.roomId, {}), 'room caps at 10');
+  const stranger = await client.joinOrCreate('hide', {});
+  assert.notEqual(stranger.roomId, host.roomId, 'quick match skips private rooms');
+  await stranger.leave();
+
+  others.forEach(r => r.send('ready', true)); await wait(300);
+  host.send('start'); await wait(400);
+  assert.equal(views.get(host).phase, 'prep');
+  assert.equal(views.get(host).players.length, 10);
+
+  const mover = others.find(r => views.get(r).me.role === 'survivor')!;
+  const before = views.get(mover).me.z;
+  mover.send('input', { mz: 1, mx: 0, seq: 1 }); await wait(400); mover.send('input', { seq: 2 }); await wait(200);
+  const after = views.get(mover).me.z;
+  assert.ok(Math.abs(after - before) > 0.5, 'server moved player');
+  const seen = views.get(host).players.find((p: any) => p.id === mover.sessionId).pos;
+  if (seen) assert.ok(Math.abs(seen[1] - after) < 0.2, 'others see the movement');
+
+  const token = mover.reconnectionToken, id = mover.sessionId;
+  (mover as any).connection.close(4001); await wait(500);
+  assert.equal(views.get(host).players.find((p: any) => p.id === id).connected, false);
+  const back = watch(await client.reconnect(token)); await wait(400);
+  assert.equal(back.sessionId, id);
+  assert.ok(Math.abs(views.get(back).me.z - after) < 0.2, 'position preserved');
+  console.log('network: all passed (10 clients)');
+} finally {
+  if (server.pid) {
+    if (process.platform === 'win32') server.kill();
+    else process.kill(-server.pid);
+  }
+}
+process.exit(0);

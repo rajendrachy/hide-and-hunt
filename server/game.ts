@@ -1,0 +1,345 @@
+/** All match rules. Pure logic, no networking, so it can be tested directly. */
+import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt } from '../shared/map';
+import { HUNTERS, LineId } from '../shared/chars';
+import { CFG, CHARS, step, Input, Move } from '../shared/rules';
+
+export type Status = 'active' | 'hidden' | 'captured' | 'out' | 'escaped';
+export type Player = Move & {
+  id: string; name: string; char: string; ready: boolean; connected: boolean;
+  role: 'survivor' | 'hunter'; status: Status; yaw: number; stamina: number; tired: boolean;
+  input: Input; usePressed: boolean; spot: number; captureLeft: number; captures: number;
+  rescue: number; abilityLeft: number; cooldown: number; trapCd: number; attackCd: number;
+  rooted: number; invuln: number; prompt: string; progress: number; rescued: number; repaired: number; caught: number; hunter: string; vote: MapId; rematch: boolean;
+};
+export type Say = { id: string; line: LineId };
+export type Noise = { x: number; z: number; t: number };
+export type Phase = 'lobby' | 'prep' | 'playing' | 'results';
+
+const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z);
+/** Blocks captures and interactions through walls via exact 2D segment-vs-AABB intersection. */
+export function clearLine(a: Pt, b: Pt, walls = MAPS.mansion.walls) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  for (const w of walls) {
+    let t0 = 0, t1 = 1;
+    for (const [p, d, min, max] of [
+      [a.x, dx, w.x - w.w / 2, w.x + w.w / 2],
+      [a.z, dz, w.z - w.d / 2, w.z + w.d / 2],
+    ] as const) {
+      if (Math.abs(d) < 1e-8) {
+        if (p < min || p > max) { t0 = 2; break; }
+      } else {
+        let a0 = (min - p) / d, a1 = (max - p) / d;
+        if (a0 > a1) [a0, a1] = [a1, a0];
+        t0 = Math.max(t0, a0);
+        t1 = Math.min(t1, a1);
+        if (t0 > t1) break;
+      }
+    }
+    if (t0 <= t1) return false;
+  }
+  return true;
+}
+const idle = (): Input => ({ mx: 0, mz: 0, sprint: false, yaw: 0, seq: 0, use: false });
+
+export class Game {
+  players = new Map<string, Player>();
+  phase: Phase = 'lobby';
+  time = 0;
+  keys: (Pt & { taken: boolean })[] = [];
+  map: MapDef = MAPS.mansion;
+  gens: number[] = [0, 0, 0];
+  says: Say[] = [];
+  keyCount = 0;
+  doorOpen = false;
+  traps: (Pt & { owner: string })[] = [];
+  noises: Noise[] = [];
+  winner: '' | 'survivors' | 'hunters' = '';
+  private noiseClock = 0;
+  blackout = 0;
+  private nextBlackout = 60;
+  get frenzy() { return this.phase === 'playing' && this.time <= CFG.frenzy; }
+
+  private near(a: Pt, b: Pt, r: number) { return dist(a, b) < r && clearLine(a, b, this.map.walls); }
+  say(p: Player, line: LineId) { this.says.push({ id: p.id, line }); }
+  setHunter(id: string, v: unknown) { const p = this.players.get(id); if (p && HUNTERS.some(h => h.id === v)) p.hunter = String(v); }
+  vote(id: string, v: unknown) { const p = this.players.get(id); if (p && MAP_IDS.includes(v as MapId)) p.vote = v as MapId; }
+
+  add(id: string, name: unknown, char: unknown) {
+    const p: Player = {
+      id, name: String(name || 'Player').slice(0, 14), char: CHARS.some(c => c.id === char) ? String(char) : 'runner',
+      ready: false, connected: true, role: 'survivor', status: 'active', x: 0, z: 0, y: 0, vy: 0, yaw: 0,
+      stamina: 100, tired: false, input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0,
+      rescue: 0, abilityLeft: 0, cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, prompt: '', progress: 0,
+      rescued: 0, repaired: 0, caught: 0, hunter: 'warden', vote: 'mansion', rematch: false,
+    };
+    this.players.set(id, p);
+    return p;
+  }
+  remove(id: string) {
+    this.players.delete(id);
+    if (this.phase === 'prep' || this.phase === 'playing') this.checkEnd();
+  }
+  get list() { return [...this.players.values()]; }
+
+  setInput(id: string, m: any) {
+    const p = this.players.get(id);
+    if (!p || !m) return;
+    const n = (v: unknown) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v as number)) : 0);
+    const use = !!m.use;
+    if (use && !p.input.use) p.usePressed = true;
+    p.input = { mx: n(m.mx), mz: n(m.mz), sprint: !!m.sprint, use, seq: Number(m.seq) || 0, yaw: Number.isFinite(m.yaw) ? m.yaw : 0 };
+  }
+
+  action(id: string, kind: string) {
+    const p = this.players.get(id);
+    if (!p || (this.phase !== 'playing' && this.phase !== 'prep') || p.status !== 'active') return;
+    if (p.role === 'hunter' && this.phase !== 'playing') return;
+    if (kind === 'jump' && p.y === 0 && p.rooted <= 0) { p.vy = 5; this.noise(p); }
+    if (kind === 'ability' && p.cooldown <= 0) {
+      p.cooldown = 30;
+      p.abilityLeft = p.role === 'hunter' ? 3 : p.char === 'runner' ? 4 : p.char === 'medic' ? 10 : 8;
+    }
+    if (kind === 'trap' && p.role === 'hunter' && p.trapCd <= 0) {
+      if (this.traps.filter(t => t.owner === id).length >= CFG.maxTraps) this.traps.splice(this.traps.findIndex(t => t.owner === id), 1);
+      this.traps.push({ x: p.x, z: p.z, owner: id });
+      p.trapCd = 8;
+    }
+  }
+
+  canStart() {
+    const l = this.list;
+    return this.phase === 'lobby' && l.length >= 2 && l.every(p => p.connected);
+  }
+
+  start(random = Math.random) {
+    const l = this.list;
+    if (l.length < 2) return false;
+    const order = [...l].sort(() => random() - 0.5);
+    const hunters = l.length >= 6 ? 2 : 1;
+    order.forEach((p, i) => {
+      const hunter = i < hunters;
+      const s = hunter ? hunterSpawns[i] : survivorSpawns[i - hunters];
+      Object.assign(p, {
+        role: hunter ? 'hunter' : 'survivor', status: 'active', x: s.x, z: s.z, y: 0, vy: 0, stamina: 100, tired: false,
+        input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0, rescue: 0, abilityLeft: 0,
+        cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
+      });
+    });
+    const tally = MAP_IDS.map(id => ({ id, n: l.filter(p => p.vote === id).length, r: random() }));
+    this.map = MAPS[tally.sort((a, b) => b.n - a.n || a.r - b.r)[0].id];
+    this.says = [];
+    for (const p of l) p.rematch = false;
+    this.keys = [...this.map.keySpawns].sort(() => random() - 0.5).slice(0, 5).map(k => ({ ...k, taken: false }));
+    this.gens = this.map.generators.map(() => 0);
+    this.keyCount = 0; this.doorOpen = false; this.traps = []; this.noises = []; this.winner = '';
+    this.blackout = 0; this.nextBlackout = 45 + random() * 30;
+    this.phase = 'prep'; this.time = CFG.prep;
+    return true;
+  }
+
+  toLobby() {
+    this.phase = 'lobby'; this.time = 0; this.winner = '';
+    for (const p of this.players.values()) { p.ready = p.rematch; p.status = 'active'; }
+  }
+
+  private noise(p: Player) {
+    if (p.role === 'survivor' && !(p.char === 'ghost' && p.abilityLeft > 0)) this.noises.push({ x: p.x, z: p.z, t: 2.5 });
+  }
+
+  tick(dt: number) {
+    if (this.phase === 'lobby') return;
+    this.time -= dt;
+    if (this.phase === 'results') { if (this.time <= 0) this.toLobby(); return; }
+    if (this.phase === 'prep' && this.time <= 0) {
+      this.phase = 'playing'; this.time = CFG.match;
+      for (const p of this.list) this.say(p, p.role === 'hunter' ? 'hunt' : 'go');
+    }
+    else if (this.phase === 'playing' && this.time <= 0) return this.end('hunters');
+
+    if (this.phase === 'playing') {
+      this.blackout = Math.max(0, this.blackout - dt);
+      this.nextBlackout -= dt;
+      if (this.nextBlackout <= 0) { this.blackout = CFG.blackout; this.nextBlackout = 60 + Math.random() * 30; }
+    }
+    this.noiseClock -= dt;
+    const pulse = this.noiseClock <= 0;
+    if (pulse) this.noiseClock = 0.6;
+    this.noises = this.noises.filter(n => (n.t -= dt) > 0);
+
+    for (const p of this.players.values()) {
+      for (const k of ['abilityLeft', 'cooldown', 'trapCd', 'attackCd', 'rooted', 'invuln'] as const) p[k] = Math.max(0, p[k] - dt);
+      p.prompt = ''; p.progress = 0;
+      const pressed = p.usePressed; p.usePressed = false;
+      if (p.status === 'captured') {
+        p.captureLeft -= dt;
+        if (p.captureLeft <= 0) p.status = 'out';
+        continue;
+      }
+      if (p.status === 'out' || p.status === 'escaped') continue;
+      p.yaw = p.input.yaw;
+      if (p.status === 'hidden') {
+        p.stamina = Math.min(100, p.stamina + 15 * dt);
+        p.prompt = 'Leave hiding place';
+        if (pressed) { p.status = 'active'; p.spot = -1; }
+        continue;
+      }
+      const hunter = p.role === 'hunter';
+      const frozen = (hunter && this.phase === 'prep') || p.rooted > 0;
+      const moving = !frozen && Math.hypot(p.input.mx, p.input.mz) > 0.1;
+      const adrenaline = p.char === 'runner' && !hunter && p.abilityLeft > 0;
+      const sprinting = moving && p.input.sprint && (adrenaline || !p.tired);
+      if (sprinting && !adrenaline) p.stamina -= 22 * dt; else if (!sprinting) p.stamina += 14 * dt;
+      p.stamina = Math.max(0, Math.min(100, p.stamina));
+      if (p.stamina === 0) p.tired = true;
+      if (p.stamina > 30) p.tired = false;
+      const rescueHaste = !hunter && p.invuln > CFG.rescueInvuln - 1.5 ? CFG.rescueHaste : 0;
+      const speed = frozen ? 0 : sprinting
+        ? (hunter ? CFG.hunterSprint : CFG.sprint) + (adrenaline ? 1 : 0) + rescueHaste
+        : (hunter ? CFG.hunterWalk : CFG.walk) + rescueHaste;
+      const boost = hunter && this.frenzy ? CFG.frenzyBoost : 0;
+      step(p, p.input.mx, p.input.mz, frozen ? 0 : speed + boost, dt, this.doorOpen, this.map);
+      if (pulse && sprinting) this.noise(p);
+      if (hunter) this.hunterUse(p, pressed); else this.survivorUse(p, pressed, dt, moving);
+    }
+    this.checkEnd();
+  }
+
+  private survivorUse(p: Player, pressed: boolean, dt: number, moving: boolean) {
+    const trap = this.traps.findIndex(t => dist(t, p) < 0.8 && p.y < 0.2);
+    if (trap >= 0) { this.traps.splice(trap, 1); p.rooted = 3; this.say(p, 'trap'); this.noises.push({ x: p.x, z: p.z, t: 4 }); }
+    if (this.doorOpen && p.x > 18.6) { p.status = 'escaped'; this.say(p, 'escape'); return; }
+
+    const mate = this.list.find(o => o.status === 'captured' && o !== p && this.near(o, p, 1.6));
+    if (mate) {
+      p.prompt = `Hold to rescue ${mate.name}`;
+      if (p.input.use && !moving) {
+        mate.rescue += dt * (p.char === 'medic' && p.abilityLeft > 0 ? 2 : 1);
+        p.progress = mate.rescue / CFG.rescue;
+        if (mate.rescue >= CFG.rescue) {
+          mate.status = 'active'; mate.rescue = 0; mate.captureLeft = 0; mate.invuln = CFG.rescueInvuln;
+          p.rescued++; this.say(p, 'rescue'); this.say(mate, 'thanks');
+        }
+      }
+      return;
+    }
+    const key = this.keys.find(k => !k.taken && this.near(k, p, 1.4));
+    if (key) {
+      p.prompt = 'Take key';
+      if (pressed) { key.taken = true; this.keyCount++; this.say(p, 'key'); this.checkDoor(); }
+      return;
+    }
+    const g = this.map.generators.findIndex((s, i) => this.gens[i] < 1 && this.near(s, p, 1.8));
+    if (g >= 0) {
+      p.prompt = 'Hold to repair';
+      p.progress = this.gens[g];
+      if (p.input.use && !moving) {
+        this.gens[g] = Math.min(1, this.gens[g] + (dt / CFG.repair) * (p.char === 'mechanic' && p.abilityLeft > 0 ? 2 : 1));
+        if (this.noises.length < 30 && Math.random() < dt * 0.5) this.noise(p);
+        if (this.gens[g] >= 1) { p.repaired++; this.say(p, 'gen'); this.checkDoor(); }
+      }
+      return;
+    }
+    const spot = p.rooted > 0 ? -1 : this.map.hideSpots.findIndex(s => this.near(s, p, 1.4));
+    if (spot >= 0 && !this.list.some(o => o.status === 'hidden' && o.spot === spot)) {
+      p.prompt = 'Hide';
+      if (pressed) { p.status = 'hidden'; p.spot = spot; p.x = this.map.hideSpots[spot].x; p.z = this.map.hideSpots[spot].z; p.y = 0; p.vy = 0; }
+    }
+  }
+
+  private hunterUse(p: Player, pressed: boolean) {
+    if (this.phase !== 'playing') return;
+    const target = this.list.find(o => o.role === 'survivor' && o.status === 'active' && o.invuln <= 0 && this.near(o, p, 1.6));
+    const shielded = !target && this.list.some(o => o.role === 'survivor' && o.status === 'active' && o.invuln > 0 && this.near(o, p, 1.6));
+    const spot = this.map.hideSpots.findIndex(s => this.near(s, p, 1.5));
+    p.prompt = target ? 'Catch' : shielded ? 'Target protected' : spot >= 0 ? 'Search hiding place' : '';
+    if (!pressed || p.attackCd > 0) return;
+    if (target) { this.capture(p, target); p.attackCd = 2; }
+    else if (spot >= 0) {
+      p.attackCd = 1.5;
+      this.say(p, 'search');
+      const found = this.list.find(o => o.status === 'hidden' && o.spot === spot);
+      if (found) this.capture(p, found);
+    }
+  }
+
+  private capture(hunter: Player, s: Player) {
+    s.captures++; hunter.caught++;
+    s.spot = -1; s.y = 0; s.vy = 0; s.rescue = 0; s.rooted = 0;
+    s.status = s.captures >= 3 ? 'out' : 'captured';
+    s.captureLeft = CFG.capture;
+    this.say(hunter, 'caught'); this.say(s, 'help');
+  }
+
+  private checkDoor() {
+    if (this.keyCount >= CFG.keysNeeded && this.gens.every(g => g >= 1) && !this.doorOpen) {
+      this.doorOpen = true;
+      const s = this.list.find(p => p.role === 'survivor' && p.status === 'active');
+      if (s) this.say(s, 'open');
+    }
+  }
+
+  private checkEnd() {
+    if (this.phase !== 'prep' && this.phase !== 'playing') return;
+    const s = this.list.filter(p => p.role === 'survivor');
+    const free = s.some(p => p.status === 'active' || p.status === 'hidden');
+    const escaped = s.some(p => p.status === 'escaped');
+    if (!this.list.some(p => p.role === 'hunter')) return this.end('survivors');
+    if (!free) this.end(escaped ? 'survivors' : 'hunters');
+  }
+
+  private end(w: 'survivors' | 'hunters') {
+    this.winner = w; this.phase = 'results'; this.time = CFG.results;
+  }
+
+  requestRematch(id: string) {
+    const p = this.players.get(id);
+    if (!p || this.phase !== 'results') return;
+    p.rematch = true;
+    const connected = this.list.filter(o => o.connected);
+    if (connected.length > 0 && connected.every(o => o.rematch)) this.time = Math.min(this.time, 1.5);
+  }
+
+  reward(p: Player) {
+    const won = (p.role === 'hunter') === (this.winner === 'hunters');
+    return 20 + (won ? 50 : 0) + p.rescued * 15 + p.repaired * 15 + p.caught * 15 + (p.status === 'escaped' ? 30 : 0);
+  }
+
+  /** What one player is allowed to see. Hunters never receive hidden survivors. */
+  view(id: string) {
+    const me = this.players.get(id)!;
+    const playing = this.phase === 'prep' || this.phase === 'playing';
+    const hunter = me.role === 'hunter' && playing;
+    const spectator = me.status === 'out' || me.status === 'escaped';
+    const sense = hunter && me.abilityLeft > 0;
+    // How close the nearest hunter is (0 to 1). Sends no direction, so it cannot be used to locate them.
+    const danger = playing && me.role === 'survivor' && !spectator
+      ? Math.max(0, ...this.list.filter(p => p.role === 'hunter').map(h => 1 - dist(h, me) / 12)) : 0;
+    return {
+      danger: Math.round(danger * 10) / 10, blackout: this.blackout > 0, frenzy: this.frenzy,
+      map: this.map.id, phase: this.phase, time: Math.ceil(this.time), winner: this.winner, keyCount: this.keyCount, gens: this.gens, open: this.doorOpen,
+      me: {
+        id, role: me.role, status: me.status, x: me.x, z: me.z, y: me.y, seq: me.input.seq, stamina: Math.round(me.stamina), tired: me.tired,
+        attackCd: me.attackCd > 0, prompt: me.prompt, progress: me.progress, cooldown: Math.ceil(me.cooldown), ability: me.abilityLeft > 0, abilityLeft: Math.ceil(me.abilityLeft),
+        trapCd: Math.ceil(me.trapCd), trapsLeft: hunter ? Math.max(0, CFG.maxTraps - this.traps.filter(t => t.owner === id).length) : 0,
+        rooted: me.rooted > 0, invuln: me.invuln > 0, haste: me.role === 'survivor' && me.invuln > CFG.rescueInvuln - 1.5,
+        captureLeft: Math.ceil(me.captureLeft), rematch: me.rematch,
+        reward: this.phase === 'results' ? this.reward(me) : 0,
+      },
+      players: this.list.map(p => {
+        const unseen = hunter && p.status === 'hidden';
+        return {
+          id: p.id, name: p.name, char: p.char, hunter: p.hunter, vote: p.vote, role: p.role, status: unseen ? 'active' : p.status, ready: p.ready, connected: p.connected, rematch: p.rematch,
+          pos: playing && p.id !== id && !unseen && p.status !== 'out' && p.status !== 'escaped' ? [+p.x.toFixed(2), +p.z.toFixed(2), +p.y.toFixed(2), +p.yaw.toFixed(2)] : null,
+          rescued: p.rescued, repaired: p.repaired, caught: p.caught, hit: p.attackCd > 1,
+        };
+      }),
+      keys: hunter ? [] : this.keys.filter(k => !k.taken).map(k => [k.x, k.z]),
+      traps: this.traps.filter(t => hunter || spectator || dist(t, me) < 3).map(t => [t.x, t.z]),
+      noises: hunter ? [
+        ...this.noises.map(n => [n.x, n.z]),
+        ...(sense ? this.list.filter(p => p.role === 'survivor' && p.status === 'active').map(p => [p.x, p.z]) : []),
+      ] : [],
+    };
+  }
+}
+export type View = ReturnType<Game['view']>;

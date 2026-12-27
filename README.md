@@ -1,0 +1,36 @@
+# HIDE & HUNT
+
+## Run on your computer (Node 20+)
+    npm install
+    npm run build
+    npm start          # http://localhost:2567
+Tests: `npm test`
+
+Phones on the same Wi-Fi can open `http://<computer-ip>:2567`, but installing to the home screen needs HTTPS.
+
+## Put it online (HTTPS)
+1. Upload this folder to a new GitHub repository.
+2. On render.com choose New > Blueprint and pick the repository (`render.yaml` does the rest).
+3. Open the https address on Android Chrome, then menu > Add to Home screen.
+
+Check the host's current free-plan limits. Run a single server instance: rooms live in memory.
+To keep XP across restarts, add a PostgreSQL database and set `DATABASE_URL`.
+
+## How to play
+- 2 to 10 players. One hunter, two when there are 6 or more.
+- Survivors: collect 3 keys and repair 3 generators, then leave by the east end of the hall.
+- Hold Use to repair or rescue. Stand still while holding.
+- Hunter: catch survivors, search wardrobes, set traps. A third capture eliminates a survivor.
+- Blackouts cut visibility now and then. In the final minute the hunter gets faster.
+- A heartbeat and red edges mean the hunter is near.
+- Desktop: WASD, click view (or drag / arrows) to look, Shift sprint, Space jump, E use, Q ability, T trap.
+
+## Voices
+Characters speak with the phone's text-to-speech. Survivors have a Talk button. Turn voices off in Settings.
+
+## Not done yet
+- Testing on real 2, 3 and 4 GB Android phones (frame rate, heat, memory, install).
+- Shop, achievements, friend list, chat, crouch, decoy, flash and flashlight.
+- Recorded sound effects and music (current sounds are synthesised).
+- Realistic character models (current ones are built from simple shapes).
+- Real accounts and login (progress is per browser).
