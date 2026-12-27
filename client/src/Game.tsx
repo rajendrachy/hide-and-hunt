@@ -380,7 +380,18 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             <button onClick={e => { e.currentTarget.blur(); setWatch(w => w + 1); }}>Next player</button>
           </div>
         )}
-        {me.prompt && <p className="prompt">{desktop ? `[E] ${promptLine(me.prompt, settings.lang)}` : promptLine(me.prompt, settings.lang)}</p>}
+        {me.prompt && (
+          <button
+            className={`hold-btn ${ctl.current.use ? 'holding' : ''}`}
+            onPointerDown={e => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); ctl.current.use = true; }}
+            onPointerUp={e => { e.stopPropagation(); ctl.current.use = false; e.currentTarget.blur(); }}
+            onPointerCancel={() => { ctl.current.use = false; }}
+          >
+            {me.prompt.startsWith('Hold to ')
+              ? (desktop ? `HOLD [E] · ${promptLine(me.prompt, settings.lang)}` : `HOLD · ${promptLine(me.prompt, settings.lang)}`)
+              : (desktop ? `[E] ${promptLine(me.prompt, settings.lang)}` : promptLine(me.prompt, settings.lang))}
+          </button>
+        )}
         {me.progress > 0 && <div className="pbar"><i style={{ width: `${Math.round(me.progress * 100)}%` }} /></div>}
       </div>
 
@@ -407,7 +418,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <div className="hotbar-wrap">
           <div className={`stamina pc ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
           <div className="hotbar">
-            <div className={`slot ${me.prompt ? 'on' : ''}`}><kbd>E</kbd><span>{hunter ? 'Catch' : me.status === 'hidden' ? 'Leave' : 'Use'}</span></div>
+            <div className={`slot ${me.prompt ? 'on' : ''}`}><kbd>E</kbd><span>{hunter ? 'Catch' : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'Hold' : 'Use'}</span></div>
             <div className={`slot ${ctl.current.sprint ? 'on' : ''}`}><kbd>Shift</kbd><span>Sprint</span></div>
             <div className="slot"><kbd>Space</kbd><span>Jump</span></div>
             <div className={`slot ${me.ability ? 'on' : me.cooldown ? 'cd' : ''}`}>
@@ -430,7 +441,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       {!spectator && showTouch && <>
         <div className={`stamina ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
         <div className="stick" style={{ width: settings.stick, height: settings.stick }}><b style={{ transform: `translate(${knob.x}px,${knob.y}px)` }} /></div>
-        {button('use', hunter ? 'Search / Catch' : me.status === 'hidden' ? 'Leave' : 'Use / Hide', () => { ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
+        {button('use', hunter ? 'Search / Catch' : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'HOLD' : 'Use / Hide', () => { ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
         {button('sprint', 'Sprint', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
         {button('jump', 'Jump', () => tap.current.jump())}
         {button('ability', me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability, () => tap.current.useAbility(), undefined, me.ability ? 'ready' : '')}
