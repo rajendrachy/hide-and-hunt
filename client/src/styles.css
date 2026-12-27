@@ -178,6 +178,13 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .menu-btn,.hud-right .small{min-height:36px;padding:6px 14px;background:#110e1ccc;font-size:13px}
 .exit-btn{border-color:#ff4d5a66!important;color:#ff8b94!important;background:#2a1018cc!important}
 .mic-btn.on{border-color:var(--mint)!important;background:#132b1ecc!important;color:var(--mint)!important;box-shadow:0 0 12px #7ddf8a44}
+@media(max-width:859px),(pointer:coarse){
+  .hud{justify-content:space-between;gap:6px;left:8px;right:8px}
+  .hud-pill{padding:5px 10px;gap:6px;font-size:12px}
+  .clock{font-size:14px}
+  .hud-right{position:static;gap:4px}
+  .menu-btn,.hud-right .small{min-height:34px;padding:5px 9px;font-size:12px}
+}
 
 .hud-left{position:absolute;top:max(56px,calc(env(safe-area-inset-top) + 46px));left:12px;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:240px}
 .mission-card{
