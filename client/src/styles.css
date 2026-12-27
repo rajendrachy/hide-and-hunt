@@ -122,6 +122,10 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .roster-actions{display:flex;align-items:center;gap:6px}
 .kick-btn{min-height:26px;padding:2px 9px;font-size:11px;border-radius:999px;border-color:#ff4d5a55;color:#ff8b94;background:#2a1219}
 .lobby-actions{margin-top:auto;display:flex;flex-direction:column;gap:8px}
+.blink-wait{animation:blinkPulse 1s ease-in-out infinite alternate}
+.blink-ready{animation:blinkGlow .85s ease-in-out infinite alternate}
+@keyframes blinkPulse{from{opacity:.45}to{opacity:1}}
+@keyframes blinkGlow{from{transform:scale(1);box-shadow:0 6px 20px #f0b35a33}to{transform:scale(1.02);box-shadow:0 0 28px #f0b35aaa}}
 
 .tabs{display:flex;gap:6px}
 .tabs button{flex:1;padding:9px 8px;font-size:13px}

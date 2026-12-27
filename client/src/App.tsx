@@ -434,7 +434,7 @@ export default function App() {
                 <li key={p.id}>
                   <span className="roster-name"><i style={{ background: hex(ch.color) }} />{p.name} <small>({ch.name})</small>{p.mic && <span title="Mic on"> 🎙️</span>}</span>
                   <span className="roster-actions">
-                    <em className={!p.connected ? 'warn' : p.id === view.host ? 'host' : p.ready ? 'ready' : ''}>
+                    <em className={!p.connected ? 'warn' : p.id === view.host ? 'host' : p.ready ? 'ready' : 'blink-wait'}>
                       {!p.connected ? 'reconnecting' : p.id === view.host ? 'ADMIN' : p.ready ? 'READY' : 'NOT READY'}
                     </em>
                     {isHost && p.id !== view.me.id && (
@@ -448,11 +448,11 @@ export default function App() {
 
           <div className="lobby-actions">
             {isHost
-              ? <button className="primary big-cta" disabled={!allReady} onClick={() => room.send('start')}>
-                  {solo ? 'Start Solo (vs AI Hunter)' : allReady ? 'Start Match' : 'Waiting for Ready'}
+              ? <button className={`primary big-cta ${!allReady ? 'blink-wait' : ''}`} disabled={!allReady} onClick={() => room.send('start')}>
+                  {solo ? 'Start Solo (vs AI Hunter)' : allReady ? 'Start Match' : 'Waiting for Ready…'}
                 </button>
-              : <button className="primary big-cta" onClick={() => room.send('ready', !mine.ready)}>
-                  {mine.ready ? 'Cancel Ready' : 'Ready Up'}
+              : <button className={`primary big-cta ${!mine.ready ? 'blink-ready' : ''}`} onClick={() => room.send('ready', !mine.ready)}>
+                  {mine.ready ? '✓ Ready (Cancel)' : 'Ready Up!'}
                 </button>}
             <div className="split-actions">
               <button className={`mic-btn ${micOn ? 'on' : ''}`} onClick={toggleMic}>{micOn ? '🎙️ Mic: ON' : '🔇 Mic: OFF'}</button>
