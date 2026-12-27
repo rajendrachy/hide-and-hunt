@@ -111,3 +111,32 @@ for (const id of MAP_IDS) {
   assert.equal(g.map.id, id);
 }
 console.log('maps: passed');
+// solo mode: 1 human survivor vs AI hunter
+{
+  const g = new Game();
+  const solo = g.add('solo', 'Solo', 'runner');
+  assert.ok(g.canStart(), '1 player can start solo vs AI');
+  assert.ok(g.start(() => 0.5));
+  assert.equal(g.phase, 'prep');
+  assert.equal(solo.role, 'survivor');
+  const ai = g.list.find(p => p.ai);
+  assert.ok(ai && ai.role === 'hunter', 'AI hunter spawned');
+  const aiStart = { x: ai.x, z: ai.z };
+  run(g, 2);
+  assert.equal(ai.x, aiStart.x, 'AI hunter frozen during prep');
+  run(g, CFG.prep);
+  assert.equal(g.phase, 'playing');
+  run(g, 2);
+  assert.ok(Math.hypot(ai.x - aiStart.x, ai.z - aiStart.z) > 1, 'AI hunter patrols/moves during match');
+  // Place solo right in front of AI hunter in clear line -> AI catches solo
+  put(ai, { x: 0, z: 0 }); put(solo, { x: 1, z: 0 });
+  run(g, 0.5);
+  assert.equal(g.phase, 'results');
+  assert.equal(g.winner, 'hunters');
+  g.requestRematch(solo.id);
+  assert.ok(g.time <= 1.5, 'solo rematch immediately speeds up return');
+  run(g, 2);
+  assert.equal(g.phase, 'lobby');
+  assert.equal(g.list.length, 1, 'AI hunter removed in lobby');
+  console.log('solo ai: passed');
+}

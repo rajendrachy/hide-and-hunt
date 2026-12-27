@@ -26,7 +26,7 @@ export class HideRoom extends Room {
     this.onMessage('ready', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby') p.ready = !!v; });
     this.onMessage('char', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby' && CHARS.some(x => x.id === v)) p.char = v; });
     this.onMessage('start', c => {
-      const others = this.game.list.filter(p => p.id !== this.host);
+      const others = this.game.list.filter(p => !p.ai && p.id !== this.host);
       if (c.sessionId === this.host && this.game.canStart() && others.every(p => p.ready)) { this.game.start(); this.lock(); }
     });
     this.onMessage('hunter', (c, v) => this.game.setHunter(c.sessionId, v));
@@ -90,7 +90,7 @@ export class HideRoom extends Room {
     if (!p) return;
     p.connected = false;
     p.input = { ...p.input, mx: 0, mz: 0, use: false, sprint: false };
-    if (this.host === p.id) this.host = this.game.list.find(o => o.connected)?.id ?? this.host;
+    if (this.host === p.id) this.host = this.game.list.find(o => !o.ai && o.connected)?.id ?? this.host;
     try {
       if (consented) throw new Error('left');
       await this.allowReconnection(client, CFG.reconnect);
@@ -98,7 +98,7 @@ export class HideRoom extends Room {
     } catch {
       this.game.remove(p.id);
       this.uids.delete(p.id);
-      if (this.host === p.id) this.host = this.game.list.find(o => o.connected)?.id ?? '';
+      if (this.host === p.id) this.host = this.game.list.find(o => !o.ai && o.connected)?.id ?? '';
     }
   }
 }

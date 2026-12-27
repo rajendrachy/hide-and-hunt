@@ -2,10 +2,11 @@
 import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt } from '../shared/map';
 import { HUNTERS, LineId } from '../shared/chars';
 import { CFG, CHARS, step, Input, Move } from '../shared/rules';
+import { createBrain, stepAiHunter, AiBrain } from './ai';
 
 export type Status = 'active' | 'hidden' | 'captured' | 'out' | 'escaped';
 export type Player = Move & {
-  id: string; name: string; char: string; ready: boolean; connected: boolean;
+  id: string; name: string; char: string; ready: boolean; connected: boolean; ai?: boolean;
   role: 'survivor' | 'hunter'; status: Status; yaw: number; stamina: number; tired: boolean;
   input: Input; usePressed: boolean; spot: number; captureLeft: number; captures: number;
   rescue: number; abilityLeft: number; cooldown: number; trapCd: number; attackCd: number;
@@ -57,6 +58,7 @@ export class Game {
   private noiseClock = 0;
   blackout = 0;
   private nextBlackout = 60;
+  private brains = new Map<string, AiBrain>();
   get frenzy() { return this.phase === 'playing' && this.time <= CFG.frenzy; }
 
   private near(a: Pt, b: Pt, r: number) { return dist(a, b) < r && clearLine(a, b, this.map.walls); }
@@ -77,6 +79,13 @@ export class Game {
   }
   remove(id: string) {
     this.players.delete(id);
+    this.brains.delete(id);
+    if (!this.list.some(p => !p.ai)) {
+      this.brains.clear();
+      for (const p of this.list) if (p.ai) this.players.delete(p.id);
+      if (this.phase !== 'lobby') this.toLobby();
+      return;
+    }
     if (this.phase === 'prep' || this.phase === 'playing') this.checkEnd();
   }
   get list() { return [...this.players.values()]; }
@@ -107,26 +116,48 @@ export class Game {
   }
 
   canStart() {
-    const l = this.list;
-    return this.phase === 'lobby' && l.length >= 2 && l.every(p => p.connected);
+    const l = this.list.filter(p => !p.ai);
+    return this.phase === 'lobby' && l.length >= 1 && l.every(p => p.connected);
   }
 
   start(random = Math.random) {
+    for (const p of this.list) if (p.ai) this.players.delete(p.id);
+    this.brains.clear();
     const l = this.list;
-    if (l.length < 2) return false;
-    const order = [...l].sort(() => random() - 0.5);
-    const hunters = l.length >= 6 ? 2 : 1;
-    order.forEach((p, i) => {
-      const hunter = i < hunters;
-      const s = hunter ? hunterSpawns[i] : survivorSpawns[i - hunters];
-      Object.assign(p, {
-        role: hunter ? 'hunter' : 'survivor', status: 'active', x: s.x, z: s.z, y: 0, vy: 0, stamina: 100, tired: false,
+    if (l.length < 1) return false;
+    const tally = MAP_IDS.map(id => ({ id, n: l.filter(p => p.vote === id).length, r: random() }));
+    this.map = MAPS[tally.sort((a, b) => b.n - a.n || a.r - b.r)[0].id];
+
+    if (l.length === 1) {
+      // Solo player plays as survivor against an AI Hunter
+      const human = l[0];
+      const hs = survivorSpawns[0];
+      Object.assign(human, {
+        role: 'survivor', status: 'active', x: hs.x, z: hs.z, y: 0, vy: 0, stamina: 100, tired: false,
         input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0, rescue: 0, abilityLeft: 0,
         cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
       });
-    });
-    const tally = MAP_IDS.map(id => ({ id, n: l.filter(p => p.vote === id).length, r: random() }));
-    this.map = MAPS[tally.sort((a, b) => b.n - a.n || a.r - b.r)[0].id];
+      const hDef = HUNTERS[Math.floor(random() * HUNTERS.length)];
+      const ai = this.add('ai-hunter', `${hDef.name} (AI)`, 'runner');
+      const sp = hunterSpawns[0];
+      Object.assign(ai, {
+        ai: true, role: 'hunter', hunter: hDef.id, status: 'active', x: sp.x, z: sp.z, y: 0, vy: 0,
+        ready: true, connected: true,
+      });
+      this.brains.set(ai.id, createBrain(this.map, sp.x, sp.z));
+    } else {
+      const order = [...l].sort(() => random() - 0.5);
+      const hunters = l.length >= 6 ? 2 : 1;
+      order.forEach((p, i) => {
+        const hunter = i < hunters;
+        const s = hunter ? hunterSpawns[i] : survivorSpawns[i - hunters];
+        Object.assign(p, {
+          role: hunter ? 'hunter' : 'survivor', status: 'active', x: s.x, z: s.z, y: 0, vy: 0, stamina: 100, tired: false,
+          input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0, rescue: 0, abilityLeft: 0,
+          cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
+        });
+      });
+    }
     this.says = [];
     for (const p of l) p.rematch = false;
     this.keys = [...this.map.keySpawns].sort(() => random() - 0.5).slice(0, 5).map(k => ({ ...k, taken: false }));
@@ -139,7 +170,11 @@ export class Game {
 
   toLobby() {
     this.phase = 'lobby'; this.time = 0; this.winner = '';
-    for (const p of this.players.values()) { p.ready = p.rematch; p.status = 'active'; }
+    this.brains.clear();
+    for (const p of this.list) {
+      if (p.ai) { this.players.delete(p.id); continue; }
+      p.ready = p.rematch; p.status = 'active';
+    }
   }
 
   private noise(p: Player) {
@@ -167,6 +202,22 @@ export class Game {
     this.noises = this.noises.filter(n => (n.t -= dt) > 0);
 
     for (const p of this.players.values()) {
+      if (p.ai) {
+        const brain = this.brains.get(p.id);
+        if (brain) {
+          stepAiHunter(p, brain, dt, {
+            phase: this.phase,
+            doorOpen: this.doorOpen,
+            blackout: this.blackout > 0,
+            frenzy: this.frenzy,
+            map: this.map,
+            players: this.list,
+            noises: this.noises,
+            clearLine: (a, b) => clearLine(a, b, this.map.walls),
+            onAction: kind => this.action(p.id, kind),
+          });
+        }
+      }
       for (const k of ['abilityLeft', 'cooldown', 'trapCd', 'attackCd', 'rooted', 'invuln'] as const) p[k] = Math.max(0, p[k] - dt);
       p.prompt = ''; p.progress = 0;
       const pressed = p.usePressed; p.usePressed = false;
@@ -295,7 +346,7 @@ export class Game {
     const p = this.players.get(id);
     if (!p || this.phase !== 'results') return;
     p.rematch = true;
-    const connected = this.list.filter(o => o.connected);
+    const connected = this.list.filter(o => !o.ai && o.connected);
     if (connected.length > 0 && connected.every(o => o.rematch)) this.time = Math.min(this.time, 1.5);
   }
 
@@ -328,7 +379,7 @@ export class Game {
       players: this.list.map(p => {
         const unseen = hunter && p.status === 'hidden';
         return {
-          id: p.id, name: p.name, char: p.char, hunter: p.hunter, vote: p.vote, role: p.role, status: unseen ? 'active' : p.status, ready: p.ready, connected: p.connected, rematch: p.rematch,
+          id: p.id, name: p.name, char: p.char, hunter: p.hunter, vote: p.vote, role: p.role, ai: !!p.ai, status: unseen ? 'active' : p.status, ready: p.ready, connected: p.connected, rematch: p.rematch,
           pos: playing && p.id !== id && !unseen && p.status !== 'out' && p.status !== 'escaped' ? [+p.x.toFixed(2), +p.z.toFixed(2), +p.y.toFixed(2), +p.yaw.toFixed(2)] : null,
           rescued: p.rescued, repaired: p.repaired, caught: p.caught, hit: p.attackCd > 1,
         };

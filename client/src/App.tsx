@@ -169,7 +169,7 @@ export default function App() {
           <div className="hero-head">
             <span className="tag">3D MULTIPLAYER HORROR</span>
             <h1 className="title">HIDE <span>&amp;</span> HUNT</h1>
-            <p className="sub">2–10 players · Collect keys, repair generators, or hunt them down</p>
+            <p className="sub">1–10 players · Play solo vs AI Hunter or with friends</p>
           </div>
 
           <div className="profile-strip">
@@ -258,7 +258,8 @@ export default function App() {
   } else if (view.phase === 'lobby') {
     const mine = view.players.find(p => p.id === view.me.id)!;
     const isHost = view.host === view.me.id;
-    const allReady = view.players.length >= 2 && view.players.every(p => p.id === view.host || (p.ready && p.connected));
+    const solo = view.players.length === 1;
+    const allReady = view.players.length >= 1 && view.players.every(p => p.id === view.host || (p.ready && p.connected));
     screen = (
       <main className="shell lobby">
         <section className="panel-card">
@@ -266,7 +267,7 @@ export default function App() {
             <div>
               <span className="tag">PRIVATE / MATCH LOBBY</span>
               <h1 className="code">{room.roomId}</h1>
-              <p className="sub">{view.players.length}/10 players · {view.players.length >= 6 ? '2 Hunters' : '1 Hunter'}</p>
+              <p className="sub">{view.players.length}/10 players · {solo ? 'Solo vs AI Hunter (or wait for friends)' : view.players.length >= 6 ? '2 Hunters' : '1 Hunter'}</p>
             </div>
             <button className="primary" onClick={invite}>Invite Friends</button>
           </div>
@@ -290,7 +291,7 @@ export default function App() {
           <div className="lobby-actions">
             {isHost
               ? <button className="primary big-cta" disabled={!allReady} onClick={() => room.send('start')}>
-                  {view.players.length < 2 ? 'Waiting for players (2+)' : allReady ? 'Start Match' : 'Waiting for Ready'}
+                  {solo ? 'Start Solo (vs AI Hunter)' : allReady ? 'Start Match' : 'Waiting for Ready'}
                 </button>
               : <button className="primary big-cta" onClick={() => room.send('ready', !mine.ready)}>
                   {mine.ready ? 'Cancel Ready' : 'Ready Up'}
@@ -321,7 +322,7 @@ export default function App() {
       </main>
     );
   } else if (view.phase === 'results') {
-    const connected = view.players.filter(p => p.connected);
+    const connected = view.players.filter(p => !p.ai && p.connected);
     const rematches = connected.filter(p => p.rematch).length;
     const won = (view.me.role === 'hunter') === (view.winner === 'hunters');
     screen = (
