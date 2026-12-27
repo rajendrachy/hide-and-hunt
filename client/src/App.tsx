@@ -32,6 +32,10 @@ export default function App() {
   const [settings, setS] = useState(load);
   const setSettings = (s: Settings) => { setS(s); save(s); };
   const [installer, setInstaller] = useState<any>(null);
+  const [installPop, setInstallPop] = useState(() => {
+    try { return !matchMedia('(display-mode: standalone)').matches && !sessionStorage.getItem('hh-install-dismissed'); }
+    catch { return false; }
+  });
   const [xp, setXp] = useState<Profile | null>(null);
   const leaving = useRef(false);
   const [hunter, setHunterId] = useState(() => stored('hh-hunter', 'warden'));
@@ -210,7 +214,12 @@ export default function App() {
   const levelPct = Math.round(((xpVal % 200) / 200) * 100);
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
   const standalone = matchMedia('(display-mode: standalone)').matches;
+  const dismissInstallPop = () => {
+    setInstallPop(false);
+    try { sessionStorage.setItem('hh-install-dismissed', '1'); } catch { /* ignore */ }
+  };
   const triggerInstall = async () => {
+    setInstallPop(false);
     if (installer) { installer.prompt(); await installer.userChoice; setInstaller(null); } else setPanel('install');
   };
 
@@ -499,6 +508,17 @@ export default function App() {
     {panel === 'install' && <div className="modal"><div><h2>Install on your phone</h2>
       <p>Open this page in Chrome, tap the ⋮ menu, then choose “Add to Home screen” or “Install app”.</p>
       <button className="primary" onClick={() => setPanel('')}>Got it</button></div></div>}
+    {installPop && !standalone && !room && !panel && (
+      <div className="modal" onClick={dismissInstallPop}>
+        <div className="install-pop" onClick={e => e.stopPropagation()}>
+          <span className="tag">APP AVAILABLE</span>
+          <h2>📲 Install HIDE &amp; HUNT</h2>
+          <p>Install on your phone or desktop for full-screen 3D horror gameplay and instant launch from your home screen.</p>
+          <button className="primary big-cta" onClick={triggerInstall}>📲 Install App Now</button>
+          <button className="ghost-btn" onClick={dismissInstallPop}>Maybe Later</button>
+        </div>
+      </div>
+    )}
     {lost && <div className="modal"><div><h2>Reconnecting…</h2><p>Your place is held for a short time.</p><button onClick={leave}>Leave</button></div></div>}
   </>;
 }

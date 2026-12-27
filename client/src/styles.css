@@ -142,6 +142,11 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .modal{position:fixed;inset:0;background:#000b;backdrop-filter:blur(6px);display:grid;place-items:center;z-index:20;padding:16px;overflow:auto}
 .modal>div{width:100%;max-width:400px;max-height:94vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:10px}
 .modal.wide>div{max-width:560px}
+.modal .install-pop{border:2px solid var(--amber);box-shadow:0 18px 48px #000c,0 0 32px #f0b35a33;text-align:center;align-items:center;animation:popIn .22s ease-out}
+.modal .install-pop h2{font-size:20px;color:var(--amber);text-transform:none;letter-spacing:0}
+.modal .install-pop p{margin:0;color:var(--muted);font-size:14px}
+.modal .install-pop .ghost-btn{width:100%}
+@keyframes popIn{from{opacity:0;transform:scale(.92) translateY(10px)}to{opacity:1;transform:scale(1) translateY(0)}}
 .modal label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted)}
 .modal h2{margin:0 0 4px;color:var(--text)}
 
