@@ -246,6 +246,15 @@ export default function App() {
           </form>
 
           <button className="ghost-btn" disabled={busy} onClick={playAsGuest}>Continue as Guest</button>
+          {!standalone && isMobile && (
+            <button className="install-hero" onClick={triggerInstall}>
+              <strong>📲 Install HIDE &amp; HUNT App</strong>
+              <span>Add to your Android home screen for full-screen play</span>
+            </button>
+          )}
+          {!standalone && !isMobile && (
+            <button onClick={triggerInstall}>Install App</button>
+          )}
         </section>
 
         <section className="stage-card">
