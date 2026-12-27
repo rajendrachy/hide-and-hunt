@@ -246,7 +246,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     );
   };
 
-  const ability = hunter ? 'Sense' : CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.ability ?? 'Ability';
+  const ability = hunter ? 'Find Players' : CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.ability ?? 'Power';
   const clock = `${Math.floor(view.time / 60)}:${String(view.time % 60).padStart(2, '0')}`;
   const aliveWatch = view.players.filter(p => p.pos && p.status !== 'hidden');
   const watched = aliveWatch[watch % (aliveWatch.length || 1)];
@@ -445,14 +445,14 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           <div className={`stamina pc ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
           <div className="hotbar">
             <div className={`slot ${me.prompt ? 'on' : ''}`}><kbd>E</kbd><span>{hunter ? 'Catch' : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'Hold' : 'Use'}</span></div>
-            <div className={`slot ${ctl.current.sprint ? 'on' : ''}`}><kbd>Shift</kbd><span>Sprint</span></div>
+            <div className={`slot ${ctl.current.sprint ? 'on' : ''}`}><kbd>Shift</kbd><span>Run Fast</span></div>
             <div className="slot"><kbd>Space</kbd><span>Jump</span></div>
             <div className={`slot ${me.ability ? 'on' : me.cooldown ? 'cd' : ''}`}>
               <kbd>Q</kbd><span>{me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability}</span>
             </div>
             {!hunter && (
               <div className={`slot ${me.flares > 0 ? 'on' : 'cd'}`}>
-                <kbd>F</kbd><span>{me.flares > 0 ? `Flare (${me.flares})` : 'No Flare'}</span>
+                <kbd>F</kbd><span>{me.flares > 0 ? `Flash Stun (${me.flares})` : 'No Flash'}</span>
               </div>
             )}
             {hunter && (
@@ -468,10 +468,10 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <div className={`stamina ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
         <div className="stick" style={{ width: settings.stick, height: settings.stick }}><b style={{ transform: `translate(${knob.x}px,${knob.y}px)` }} /></div>
         {button('use', hunter ? 'Search / Catch' : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'HOLD' : 'Use / Hide', () => { ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
-        {button('sprint', 'Sprint', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
+        {button('sprint', 'Run Fast', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
         {button('jump', 'Jump', () => tap.current.jump())}
         {button('ability', me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability, () => tap.current.useAbility(), undefined, me.ability ? 'ready' : '')}
-        {!hunter && button('flare', me.flares > 0 ? 'Flare' : '0', () => tap.current.popFlare(), undefined, me.flares > 0 ? 'ready' : '')}
+        {!hunter && button('flare', me.flares > 0 ? 'Flash Stun' : '0', () => tap.current.popFlare(), undefined, me.flares > 0 ? 'ready' : '')}
         {hunter && button('trap', me.trapCd ? `${me.trapCd}s` : `Trap (${me.trapsLeft})`, () => tap.current.setTrap())}
       </>}
 
