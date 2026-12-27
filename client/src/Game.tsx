@@ -374,7 +374,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {me.progress > 0 && <div className="pbar"><i style={{ width: `${Math.round(me.progress * 100)}%` }} /></div>}
       </div>
 
-      {!spectator && desktop && (
+      {!spectator && (
         <svg viewBox="-23 -15 42 30" className="radar" aria-label="Tactical Radar">
           <rect x="-23" y="-15" width="42" height="30" fill="#0d0b16cc" />
           <rect x="-23" y="-14" width="5" height="28" fill="#17241988" />
