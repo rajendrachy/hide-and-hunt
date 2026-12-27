@@ -257,8 +257,11 @@ export default function App() {
           <button className="ghost-btn" disabled={busy} onClick={playAsGuest}>Continue as Guest</button>
           {!standalone && isMobile && (
             <button className="install-hero" onClick={triggerInstall}>
-              <strong>📲 Install HIDE &amp; HUNT App</strong>
-              <span>Add to your Android home screen for full-screen play</span>
+              <img src="/icon-192.png" alt="HIDE & HUNT" className="install-thumb" />
+              <div className="install-copy">
+                <strong>Install HIDE &amp; HUNT App</strong>
+                <span>Add to your Android home screen for full-screen play</span>
+              </div>
             </button>
           )}
           {!standalone && !isMobile && (
@@ -334,8 +337,11 @@ export default function App() {
           </div>
           {!standalone && isMobile && (
             <button className="install-hero" onClick={triggerInstall}>
-              <strong>📲 Install HIDE &amp; HUNT App</strong>
-              <span>Add to your Android home screen for full-screen play</span>
+              <img src="/icon-192.png" alt="HIDE & HUNT" className="install-thumb" />
+              <div className="install-copy">
+                <strong>Install HIDE &amp; HUNT App</strong>
+                <span>Add to your Android home screen for full-screen play</span>
+              </div>
             </button>
           )}
         </section>
@@ -511,8 +517,9 @@ export default function App() {
     {installPop && !standalone && !room && !panel && (
       <div className="modal" onClick={dismissInstallPop}>
         <div className="install-pop" onClick={e => e.stopPropagation()}>
+          <img src="/icon-192.png" alt="HIDE & HUNT App Icon" className="install-icon" />
           <span className="tag">APP AVAILABLE</span>
-          <h2>📲 Install HIDE &amp; HUNT</h2>
+          <h2>Install HIDE &amp; HUNT</h2>
           <p>Install on your phone or desktop for full-screen 3D horror gameplay and instant launch from your home screen.</p>
           <button className="primary big-cta" onClick={triggerInstall}>📲 Install App Now</button>
           <button className="ghost-btn" onClick={dismissInstallPop}>Maybe Later</button>

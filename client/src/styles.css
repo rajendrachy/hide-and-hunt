@@ -76,12 +76,14 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .nav-grid button{padding:8px 4px;font-size:13px}
 .nav-foot{display:flex;gap:8px}.nav-foot button{flex:1;font-size:13px;min-height:38px;padding:7px 10px}
 .install-hero{
-  width:100%;padding:14px 16px;min-height:64px;border-radius:14px;
+  width:100%;padding:12px 16px;min-height:68px;border-radius:14px;
   background:linear-gradient(135deg,#2a1936,#1c1229);
   border:2px solid var(--amber);box-shadow:0 8px 24px #f0b35a33;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;
+  display:flex;flex-direction:row;align-items:center;justify-content:center;gap:12px;text-align:left;
 }
-.install-hero strong{font-size:17px;color:var(--amber);letter-spacing:.02em}
+.install-thumb{width:46px;height:46px;border-radius:12px;border:1px solid #f0b35a88;flex-shrink:0;box-shadow:0 4px 12px #0008}
+.install-copy{display:flex;flex-direction:column;gap:2px}
+.install-hero strong{font-size:16px;color:var(--amber);letter-spacing:.02em}
 .install-hero span{font-size:12px;color:var(--muted)}
 
 .stage-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
@@ -143,7 +145,8 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .modal>div{width:100%;max-width:400px;max-height:94vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:10px}
 .modal.wide>div{max-width:560px}
 .modal .install-pop{border:2px solid var(--amber);box-shadow:0 18px 48px #000c,0 0 32px #f0b35a33;text-align:center;align-items:center;animation:popIn .22s ease-out}
-.modal .install-pop h2{font-size:20px;color:var(--amber);text-transform:none;letter-spacing:0}
+.install-icon{width:88px;height:88px;border-radius:22px;border:2px solid var(--amber);box-shadow:0 10px 28px #000a,0 0 22px #ff4d5a44}
+.modal .install-pop h2{font-size:21px;color:var(--amber);text-transform:none;letter-spacing:0}
 .modal .install-pop p{margin:0;color:var(--muted);font-size:14px}
 .modal .install-pop .ghost-btn{width:100%}
 @keyframes popIn{from{opacity:0;transform:scale(.92) translateY(10px)}to{opacity:1;transform:scale(1) translateY(0)}}
