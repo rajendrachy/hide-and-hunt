@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
-import { CHARS, HUNTERS, LINES_BY_LANG, CHAT, TIPS, LineId } from '../../shared/chars';
+import { CHARS, HUNTERS, LINES_BY_LANG, CHAT, TIPS, LineId, charRoleTask, progressLine } from '../../shared/chars';
 import { MAPS, exitDoor } from '../../shared/map';
 import MapArt from './MapArt';
 import { speak } from './voice';
@@ -38,25 +38,45 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
 
   const [caption, setCaption] = useState('');
   const [toast, setToast] = useState('');
-  const prevState = useRef<{ keys: number; gens: number; open: boolean; lives: number } | null>(null);
+  const prevState = useRef<{ keys: number; gens: number; open: boolean; lives: number; pct: number; item: string } | null>(null);
+  const lastSpokenMilestone = useRef(0);
   const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 10);
   const [tip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
   useEffect(() => {
+    if (view.phase === 'prep') lastSpokenMilestone.current = 0;
+  }, [view.phase]);
+  useEffect(() => {
     const gensDone = view.gens.filter(x => x >= 1).length;
     const p = prevState.current;
-    prevState.current = { keys: view.keyCount, gens: gensDone, open: view.open, lives: view.me.lives };
+    prevState.current = { keys: view.keyCount, gens: gensDone, open: view.open, lives: view.me.lives, pct: view.workPct, item: view.me.item };
     if (!p || view.phase !== 'playing') return;
+
+    const milestone = [100, 75, 50, 25].find(m => view.workPct >= m && lastSpokenMilestone.current < m);
+    if (milestone) {
+      lastSpokenMilestone.current = milestone;
+      const next = view.open
+        ? 'Escape outside!'
+        : `${Math.max(0, 3 - view.keyCount)} keys, ${Math.max(0, 3 - gensDone)} generators`;
+      const spoken = progressLine(milestone, next, set.current.lang);
+      setToast(`${milestone}% Work Done!`);
+      if (set.current.voice) speak(spoken, 1.05, 1.02, set.current.lang);
+      const t = setTimeout(() => setToast(''), 3500);
+      return () => clearTimeout(t);
+    }
+
     let msg = '';
-    if (view.me.solo && view.me.lives < p.lives && view.me.lives > 0) msg = `Narrow escape! ${view.me.lives} ${view.me.lives === 1 ? 'life' : 'lives'} left — run & hide!`;
-    else if (view.open && !p.open) msg = 'EXIT UNLOCKED! Run to the East Door!';
+    if (view.me.item && !p.item) msg = view.me.item === 'stick' ? 'Picked up Wooden Stick! (Blocks 1 hit)' : 'Picked up Shield Charm! (Protects you)';
+    else if (p.item && !view.me.item && view.me.invuln) msg = 'Protected! Your gear blocked the hit!';
+    else if (view.me.solo && view.me.lives < p.lives && view.me.lives > 0) msg = `Narrow escape! ${view.me.lives} ${view.me.lives === 1 ? 'life' : 'lives'} left — run & hide!`;
+    else if (view.open && !p.open) msg = '100% DONE! Go outside the house to win!';
     else if (gensDone > p.gens) msg = `Generator powered! (${gensDone}/3)`;
-    else if (view.keyCount > p.keys) msg = `Key found! (${Math.min(view.keyCount, 3)}/3)`;
+    else if (view.keyCount > p.keys) msg = `Key caught! (${Math.min(view.keyCount, 3)}/3)`;
     if (!msg) return;
     setToast(msg);
     const t = setTimeout(() => setToast(''), 3200);
     return () => clearTimeout(t);
-  }, [view.keyCount, view.open, view.phase, view.gens, view.me.lives, view.me.solo]);
+  }, [view.keyCount, view.open, view.phase, view.gens, view.me.lives, view.me.solo, view.workPct, view.me.item, view.me.invuln]);
   useEffect(() => {
     let timer = 0;
     const off = room.onMessage('say', ({ id, line }: { id: string; line: LineId }) => {
@@ -206,8 +226,10 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     mission = `Rescue ${capturedMate.name}!`;
     targetPt = { x: capturedMate.pos[0], z: capturedMate.pos[1], label: `Rescue ${capturedMate.name}` };
   } else if (view.open) {
-    mission = 'Escape through the East Exit!';
-    targetPt = { x: exitDoor.x, z: exitDoor.z, label: 'East Exit' };
+    mission = 'Go outside the house to win!';
+    const dWest = Math.hypot(-19.5 - me.x, 0 - me.z);
+    const dEast = Math.hypot(exitDoor.x - me.x, exitDoor.z - me.z);
+    targetPt = dWest < dEast ? { x: -19.5, z: 0, label: 'Outside Yard' } : { x: exitDoor.x, z: exitDoor.z, label: 'East Exit' };
   } else {
     const parts: string[] = [];
     if (keysLeft > 0) parts.push(`${keysLeft} key${keysLeft > 1 ? 's' : ''}`);
@@ -270,9 +292,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
 
       <aside className="hud-left">
         <div className="mission-card">
-          <span className="m-tag">{hunter ? 'HUNTER GOAL' : 'NEXT MISSION'}</span>
+          <span className="m-tag">{hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
           <strong>{mission}</strong>
+          {!hunter && <span className="m-role">{charRoleTask(view.players.find(p => p.id === me.id)?.char ?? '')}</span>}
+          <div className="work-bar"><i style={{ width: `${view.workPct}%` }} /></div>
           {compass && <span className="m-compass">{compass}</span>}
+          {me.item && <span className="m-item">{me.item === 'stick' ? '🪵 Stick Ready (Blocks 1 hit)' : '🛡️ Shield Ready (Blocks 1 hit)'}</span>}
         </div>
         {hunter ? (
           <ul className="tasks">

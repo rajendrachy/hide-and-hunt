@@ -182,7 +182,11 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 }
 .m-tag{font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--amber)}
 .mission-card strong{font-size:13px;color:var(--text)}
+.m-role{font-size:11px;color:var(--muted)}
+.work-bar{height:5px;margin:3px 0;background:#262138;border-radius:999px;overflow:hidden}
+.work-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--amber),var(--mint));transition:width .25s}
 .m-compass{font-size:12px;font-weight:700;color:var(--mint)}
+.m-item{font-size:11px;font-weight:700;color:#66e0ff;margin-top:2px}
 .tasks{
   margin:0;padding:8px 12px;list-style:none;font-size:12px;
   background:#110e1ccc;backdrop-filter:blur(8px);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:10px;

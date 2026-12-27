@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAPS, exitDoor, Box, MapDef } from '../../shared/map';
-import { LINES_BY_LANG, LineId, Lang } from '../../shared/chars';
+import { LINES_BY_LANG, LineId, Lang, CHARS } from '../../shared/chars';
 import { buildCharacter, animate, disposeCharacters, Rig } from './characters';
 import { step, CFG } from '../../shared/rules';
 import type { View } from '../../server/game';
@@ -67,8 +67,12 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     geos.forEach(g => g.dispose());
     add(new THREE.Mesh(merged, own(new THREE.MeshBasicMaterial({ map: own(tex), vertexColors: true }))));
   };
-  const floor = new THREE.PlaneGeometry(42, 30, 63, 45); floor.rotateX(-Math.PI / 2);
+  const floor = new THREE.PlaneGeometry(52, 30, 72, 45); floor.rotateX(-Math.PI / 2); floor.translate(-3, 0, 0);
   staticMesh([bake(floor, map)], texture(...theme.floor, 'planks'));
+  // West Entrance Gate frame (from outside safe yard into the hunter's house)
+  const gateMat = mat(0x2d3a2c);
+  for (const z of [-2.65, 2.65]) add(new THREE.Mesh(own(new THREE.BoxGeometry(0.55, 3.2, 0.3)), gateMat)).position.set(-18, 1.6, z);
+  add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 0.35, 5.6)), gateMat)).position.set(-18, 3.15, 0);
   staticMesh(walls.map(b => bake(boxGeo(b), map)), texture(...theme.wall, map.id === 'forest' ? 'planks' : 'paper'));
   staticMesh(furniture.map(b => bake(boxGeo(b), map, 1.1)), texture(...theme.prop, 'planks'));
   // Detailed wardrobes (cabinet body + crown trim + double-door divider)
@@ -210,9 +214,32 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const rescueMat = mat(0xff3848, { depthTest: false, fog: false, transparent: true, opacity: 0.38 });
   const rescueBeacons = pool(9, () => { const m = new THREE.Mesh(rescueGeo, rescueMat); m.renderOrder = 1; return m; });
 
+  // Distraction Bells (hanging brass bell on post)
+  const bellPostGeo = own(new THREE.CylinderGeometry(0.05, 0.06, 1.5, 6));
+  const bellCupGeo = own(new THREE.ConeGeometry(0.22, 0.32, 10));
+  const bellMat = mat(0xf0b35a, { fog: false });
+  const bellCdMat = mat(0x63553e);
+  const bellMeshes = map.bells.map(b => {
+    const g = new THREE.Group();
+    const post = new THREE.Mesh(bellPostGeo, mat(0x3a2a1d)); post.position.y = 0.75;
+    const cup = new THREE.Mesh(bellCupGeo, bellMat); cup.position.y = 1.45;
+    g.add(post, cup);
+    g.position.set(b.x, 0, b.z);
+    add(g);
+    return cup;
+  });
+
+  // Protective Materials (Wooden Stick & Cyan Shield Charm)
+  const stickGeo = own(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6).rotateZ(Math.PI / 3));
+  const stickMat = mat(0xa86b32, { fog: false });
+  const shieldGeo = own(new THREE.OctahedronGeometry(0.26));
+  const shieldMat = mat(0x5ae6ff, { fog: false });
+  const sticksPool = pool(4, () => new THREE.Mesh(stickGeo, stickMat));
+  const shieldsPool = pool(4, () => new THREE.Mesh(shieldGeo, shieldMat));
+
   type Avatar = { rig: Rig; key: string; to: THREE.Vector3; yaw: number; tag: THREE.Sprite; bubble?: THREE.Sprite; until: number };
   const avatars = new Map<string, Avatar>();
-  const makeRoleTag = (name: string, role: 'survivor' | 'hunter') => {
+  const makeRoleTag = (name: string, role: 'survivor' | 'hunter', roleLabel: string) => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 128;
     const g = c.getContext('2d')!;
     const isH = role === 'hunter';
@@ -221,7 +248,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     g.strokeStyle = isH ? '#ff4d5a' : '#7ddf8a'; g.lineWidth = 5; g.stroke();
     g.fillStyle = isH ? '#ff6b76' : '#7ddf8a';
     g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(isH ? 'HUNTER' : 'SURVIVOR', 256, 42, 450);
+    g.fillText(roleLabel, 256, 42, 450);
     g.fillStyle = '#f4efe6';
     g.font = 'bold 32px sans-serif';
     g.fillText(name, 256, 86, 450);
@@ -263,7 +290,8 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       if (a && a.key !== key) { removeAvatar(p.id); a = undefined; }
       if (!a) {
         const rig = buildCharacter(p.role, p.role === 'hunter' ? p.hunter : p.char);
-        const tag = add(makeRoleTag(p.name, p.role));
+        const charRole = p.role === 'hunter' ? 'HUNTER' : `${(CHARS.find(c => c.id === p.char)?.role ?? 'SURVIVOR').toUpperCase()} · SURVIVOR`;
+        const tag = add(makeRoleTag(p.name, p.role, charRole));
         add(rig.root); rig.root.position.set(x, y, z); rig.root.rotation.y = yaw;
         avatars.set(p.id, a = { rig, key, to: new THREE.Vector3(), yaw, tag, until: 0 });
       }
@@ -276,7 +304,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       animate(a.rig, dt, speed, { down: p.status === 'captured', hit: p.hit, hunter: p.role === 'hunter' });
       const headH = p.status === 'captured' ? 1.55 : p.role === 'hunter' ? 2.45 : 2.15;
       a.tag.position.set(root.position.x, root.position.y + headH, root.position.z);
-      a.tag.visible = !mine;
+      a.tag.visible = root.visible;
       if (a.bubble) {
         if (performance.now() > a.until) dropBubble(a);
         else a.bubble.position.set(root.position.x, root.position.y + headH + 0.42, root.position.z);
@@ -400,6 +428,13 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       if (g > 0) gens[i].rotor.rotation.x += dt * (g >= 1 ? 9 : 4);
     });
     keys(v.keys, 0.9 + Math.sin(now / 300) * 0.1, o => { o.rotation.y = now / 500; });
+    sticksPool(v.items.filter(it => it[2] === 0).map(it => [it[0], it[1]]), 0.55 + Math.sin(now / 340) * 0.08, o => { o.rotation.y = now / 700; });
+    shieldsPool(v.items.filter(it => it[2] === 1).map(it => [it[0], it[1]]), 0.65 + Math.sin(now / 320) * 0.08, o => { o.rotation.y = -now / 600; });
+    v.bells?.forEach((b, i) => {
+      if (!bellMeshes[i]) return;
+      bellMeshes[i].material = b[2] ? bellCdMat : bellMat;
+      bellMeshes[i].rotation.z = b[2] ? Math.sin(now / 70) * 0.22 : 0;
+    });
     traps(v.traps, 0.06);
     const pulseScale = 1 + Math.sin(now / 110) * 0.25;
     noises(v.noises, 2.2, o => { o.scale.setScalar(pulseScale); });

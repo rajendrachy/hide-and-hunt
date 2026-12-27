@@ -101,6 +101,25 @@ export const charIntro = (role: 'survivor' | 'hunter', id: string, lang: Lang): 
   }
   return '';
 };
+export const charRoleTask = (charId: string): string => {
+  if (charId === 'runner') return 'Scout keys & ring bells to distract the hunter';
+  if (charId === 'mechanic') return 'Repair generators quickly with Overclock';
+  if (charId === 'medic') return 'Grab protection gear & rescue teammates';
+  if (charId === 'ghost') return 'Sneak inside quietly & collect keys';
+  return 'Complete tasks & escape outside';
+};
+
+export const progressLine = (pct: number, nextTask: string, lang: Lang): string => {
+  if (pct >= 100) {
+    if (lang === 'hi') return '100 प्रतिशत काम पूरा हो गया! अब घर से बाहर निकलकर जीतें!';
+    if (lang === 'ne') return '100 प्रतिशत काम पूरा भयो! अब घरबाहिर निस्केर जित्नुहोस्!';
+    return '100 percent work completed! Go outside the house to win!';
+  }
+  if (lang === 'hi') return `${pct} प्रतिशत काम पूरा हो गया! अगला काम: ${nextTask}`;
+  if (lang === 'ne') return `${pct} प्रतिशत काम पूरा भयो! अर्को काम: ${nextTask}`;
+  return `${pct} percent work completed! Next task: ${nextTask}`;
+};
+
 export const CHAT: LineId[] = ['here', 'danger', 'hide', 'hello'];
 export const TIPS = [
   'Sprinting makes noise. Walk when the hunter is near.', 'A heartbeat means danger.', 'Stand still and hold Use to repair or rescue.',

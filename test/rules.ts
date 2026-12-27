@@ -131,6 +131,36 @@ console.log('maps: passed');
   press(g, h);
   assert.equal(s.status, 'captured', '40% catch succeeds when roll < 0.4');
 }
+// auto-catch key, stick defense, bell distraction, workPct, and escape outside
+{
+  const { g, hunters: [h], survivors: [s] } = match(2);
+  put(h, { x: 0, z: -12 });
+  // Auto-pickup key by walking near without pressing E
+  put(s, g.keys[0]); run(g, 0.1);
+  assert.equal(g.keyCount, 1, 'auto-catches key on proximity');
+  // Auto-pickup stick and block a hunter catch
+  const stickSpawn = g.items.find(it => it.kind === 'stick')!;
+  put(s, stickSpawn); run(g, 0.1);
+  assert.equal(s.item, 'stick', 'auto-grabs wooden stick');
+  put(h, { x: s.x + 1, z: s.z }); press(g, h);
+  assert.equal(s.status, 'active', 'stick blocks hunter capture');
+  assert.equal(s.item, '', 'stick consumed on block');
+  assert.ok(h.rooted > 0, 'hunter stunned when blocked by stick');
+  // Ring distraction bell
+  put(h, { x: 0, z: -12 });
+  put(s, g.map.bells[0]); press(g, s);
+  assert.ok(g.bellRing > 0, 'bell rings');
+  assert.ok(g.noises.some(n => Math.hypot(n.x - g.map.bells[0].x, n.z - g.map.bells[0].z) < 0.5), 'bell creates distraction noise');
+  // Complete remaining keys & gens -> 100% -> escape outside west yard
+  for (const k of g.keys.slice(1, 3)) { put(s, k); run(g, 0.1); }
+  for (const gen of generators) { put(s, gen); press(g, s, CFG.repair + 0.5); }
+  assert.equal(g.view(s.id).workPct, 100, '100% work completed');
+  assert.ok(g.doorOpen);
+  put(s, { x: -19.5, z: 0 }); run(g, 0.1);
+  assert.equal(s.status, 'escaped', 'returning outside after 100% wins');
+  assert.equal(g.winner, 'survivors');
+  console.log('items & bells: passed');
+}
 // solo mode: 1 human survivor vs AI hunter
 {
   const g = new Game();
