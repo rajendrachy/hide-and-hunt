@@ -38,24 +38,25 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
 
   const [caption, setCaption] = useState('');
   const [toast, setToast] = useState('');
-  const prevState = useRef<{ keys: number; gens: number; open: boolean } | null>(null);
+  const prevState = useRef<{ keys: number; gens: number; open: boolean; lives: number } | null>(null);
   const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 10);
   const [tip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
   useEffect(() => {
     const gensDone = view.gens.filter(x => x >= 1).length;
     const p = prevState.current;
-    prevState.current = { keys: view.keyCount, gens: gensDone, open: view.open };
+    prevState.current = { keys: view.keyCount, gens: gensDone, open: view.open, lives: view.me.lives };
     if (!p || view.phase !== 'playing') return;
     let msg = '';
-    if (view.open && !p.open) msg = 'EXIT UNLOCKED! Run to the East Door!';
+    if (view.me.solo && view.me.lives < p.lives && view.me.lives > 0) msg = `Narrow escape! ${view.me.lives} ${view.me.lives === 1 ? 'life' : 'lives'} left — run & hide!`;
+    else if (view.open && !p.open) msg = 'EXIT UNLOCKED! Run to the East Door!';
     else if (gensDone > p.gens) msg = `Generator powered! (${gensDone}/3)`;
     else if (view.keyCount > p.keys) msg = `Key found! (${Math.min(view.keyCount, 3)}/3)`;
     if (!msg) return;
     setToast(msg);
     const t = setTimeout(() => setToast(''), 3200);
     return () => clearTimeout(t);
-  }, [view.keyCount, view.open, view.phase, view.gens]);
+  }, [view.keyCount, view.open, view.phase, view.gens, view.me.lives, view.me.solo]);
   useEffect(() => {
     let timer = 0;
     const off = room.onMessage('say', ({ id, line }: { id: string; line: LineId }) => {
@@ -252,7 +253,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <div className="hud-pill">
           <strong className="clock">{view.phase === 'prep' ? `PREP ${view.time}s` : clock}</strong>
           <span className="sep" />
-          <span>{view.players.filter(p => p.role === 'survivor' && !['out', 'escaped'].includes(p.status)).length} alive</span>
+          {me.solo && !hunter ? (
+            <span>{'❤️'.repeat(me.lives)}{'🖤'.repeat(Math.max(0, 3 - me.lives))}</span>
+          ) : (
+            <span>{view.players.filter(p => p.role === 'survivor' && !['out', 'escaped'].includes(p.status)).length} alive</span>
+          )}
           {desktop && !locked && !editing && <><span className="sep" /><span className="look-tip">Click view to aim</span></>}
         </div>
         <div className="hud-right">

@@ -1,6 +1,6 @@
 /** Server-side AI Hunter controller for solo matches (1 human survivor vs 1 AI hunter). */
 import { Pt, MapDef, exitDoor } from '../shared/map';
-import { step, CFG } from '../shared/rules';
+import { step } from '../shared/rules';
 import type { Player, Noise } from './game';
 
 export type AiBrain = {
@@ -14,6 +14,8 @@ export type AiBrain = {
   searchCd: number;
   trapTimer: number;
   avoidDir: number;
+  chasing: boolean;
+  loseSight: number;
 };
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -32,9 +34,11 @@ export function createBrain(map: MapDef, x: number, z: number): AiBrain {
     stuckTime: 0,
     lastX: x,
     lastZ: z,
-    searchCd: 0,
-    trapTimer: 5,
+    searchCd: 4,
+    trapTimer: 10,
     avoidDir: 1,
+    chasing: false,
+    loseSight: 0,
   };
 }
 
@@ -85,52 +89,60 @@ export function stepAiHunter(
   brain.targetTtl = Math.max(0, brain.targetTtl - dt);
   brain.searchCd = Math.max(0, brain.searchCd - dt);
   brain.trapTimer = Math.max(0, brain.trapTimer - dt);
+  brain.loseSight = Math.max(0, brain.loseSight - dt);
 
-  const sightRange = state.blackout ? 8.5 : 15;
+  const sightRange = state.blackout ? 6.5 : 11.5;
   const activeSurvivors = state.players.filter(p => p.role === 'survivor' && p.status === 'active');
 
-  // 1. Visual detection (or Sense ability active)
-  let chasing = false;
+  // 1. Visual detection (requires line of sight, or a brief snapshot when Sense activates)
+  let seesNow = false;
   for (const s of activeSurvivors) {
     const d = dist(ai, s);
-    if ((ai.abilityLeft > 0) || (d <= sightRange && state.clearLine(ai, s))) {
+    if (d <= sightRange && state.clearLine(ai, s)) {
       brain.target = { x: s.x, z: s.z };
-      brain.targetTtl = 4.5;
-      chasing = true;
+      brain.targetTtl = 3.2;
+      brain.loseSight = 1.6;
+      seesNow = true;
       break;
     }
   }
+  if (!seesNow && ai.abilityLeft > 2.6 && activeSurvivors[0]) {
+    // Sense gives a brief last-known ping rather than continuous wallhacks
+    brain.target = { x: activeSurvivors[0].x, z: activeSurvivors[0].z };
+    brain.targetTtl = 3.0;
+  }
+  brain.chasing = seesNow || brain.loseSight > 0;
 
   // 2. Investigate freshest noise if not actively seeing someone
-  if (!chasing && state.noises.length > 0) {
+  if (!seesNow && state.noises.length > 0) {
     const latest = state.noises[state.noises.length - 1];
     brain.target = { x: latest.x, z: latest.z };
-    brain.targetTtl = 4.0;
+    brain.targetTtl = 3.5;
   }
 
-  // 3. Use Sense ability when cooldown is ready and no active target
-  if (!chasing && ai.cooldown <= 0) {
+  // 3. Use Sense ability periodically when patrolling without a target
+  if (!brain.chasing && !brain.target && ai.cooldown <= 0) {
     state.onAction('ability');
   }
 
   // 4. Periodically place a trap near generators or exit
-  if (!chasing && ai.trapCd <= 0 && brain.trapTimer <= 0) {
-    const nearObj = state.map.generators.some(g => dist(ai, g) < 3.2) || dist(ai, { x: exitDoor.x - 1.5, z: 0 }) < 3.5;
+  if (!brain.chasing && ai.trapCd <= 0 && brain.trapTimer <= 0) {
+    const nearObj = state.map.generators.some(g => dist(ai, g) < 3.0) || dist(ai, { x: exitDoor.x - 1.5, z: 0 }) < 3.2;
     if (nearObj) {
       state.onAction('trap');
-      brain.trapTimer = 14;
+      brain.trapTimer = 18;
     }
   }
 
-  // 5. Catch survivor or occasionally search nearby wardrobe
+  // 5. Catch survivor (respecting post-hit invulnerability & attack cooldown) or occasionally check a nearby wardrobe
   const catchTarget = activeSurvivors.find(s => s.invuln <= 0 && dist(ai, s) < 1.55 && state.clearLine(ai, s));
   if (catchTarget && ai.attackCd <= 0) {
     ai.usePressed = true;
-  } else if (!chasing && brain.searchCd <= 0 && ai.attackCd <= 0) {
-    const nearSpot = state.map.hideSpots.find(s => dist(ai, s) < 1.45 && state.clearLine(ai, s));
-    if (nearSpot && Math.random() < 0.35) {
+  } else if (!seesNow && brain.searchCd <= 0 && ai.attackCd <= 0) {
+    const nearSpot = state.map.hideSpots.find(s => dist(ai, s) < 1.4 && state.clearLine(ai, s));
+    if (nearSpot && Math.random() < 0.2) {
       ai.usePressed = true;
-      brain.searchCd = 6;
+      brain.searchCd = 8;
     }
   }
 
@@ -138,7 +150,7 @@ export function stepAiHunter(
   let goal: Pt;
   if (brain.target && brain.targetTtl > 0) {
     goal = brain.target;
-    if (dist(ai, goal) < 1.0 && !chasing) brain.target = null;
+    if (dist(ai, goal) < 1.0 && !seesNow) brain.target = null;
   } else if (state.doorOpen) {
     goal = { x: exitDoor.x - 1.5, z: 0 };
   } else {
@@ -156,7 +168,7 @@ export function stepAiHunter(
     if (brain.stuckTime > 0.7) {
       brain.avoidDir *= -1;
       brain.stuckTime = 0;
-      if (!chasing) {
+      if (!brain.chasing) {
         brain.target = null;
         brain.patrolIdx = (brain.patrolIdx + 1) % brain.waypoints.length;
       } else if (ai.y === 0) {
@@ -171,7 +183,8 @@ export function stepAiHunter(
 
   const { mx, mz } = steerToward(ai, goal, state.doorOpen, state.map, brain);
   const yaw = Math.atan2(-mx, -mz);
-  const sprint = (chasing || state.doorOpen || state.frenzy) && !ai.tired && ai.stamina > 20;
+  // Patrol at walking pace; sprint during active chase/frenzy (leaving room for player jukes & hiding)
+  const sprint = (brain.chasing || state.frenzy) && !ai.tired && ai.stamina > 25;
 
   ai.input = { mx, mz, sprint, use: false, yaw, seq: 0 };
 }

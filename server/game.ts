@@ -142,7 +142,7 @@ export class Game {
       const sp = hunterSpawns[0];
       Object.assign(ai, {
         ai: true, role: 'hunter', hunter: hDef.id, status: 'active', x: sp.x, z: sp.z, y: 0, vy: 0,
-        ready: true, connected: true,
+        ready: true, connected: true, cooldown: 18,
       });
       this.brains.set(ai.id, createBrain(this.map, sp.x, sp.z));
     } else {
@@ -244,9 +244,11 @@ export class Game {
       if (p.stamina === 0) p.tired = true;
       if (p.stamina > 30) p.tired = false;
       const rescueHaste = !hunter && p.invuln > CFG.rescueInvuln - 1.5 ? CFG.rescueHaste : 0;
+      const walkSpd = p.ai ? 3.3 : hunter ? CFG.hunterWalk : CFG.walk;
+      const sprintSpd = p.ai ? 5.4 : hunter ? CFG.hunterSprint : CFG.sprint;
       const speed = frozen ? 0 : sprinting
-        ? (hunter ? CFG.hunterSprint : CFG.sprint) + (adrenaline ? 1 : 0) + rescueHaste
-        : (hunter ? CFG.hunterWalk : CFG.walk) + rescueHaste;
+        ? sprintSpd + (adrenaline ? 1 : 0) + rescueHaste
+        : walkSpd + rescueHaste;
       const boost = hunter && this.frenzy ? CFG.frenzyBoost : 0;
       step(p, p.input.mx, p.input.mz, frozen ? 0 : speed + boost, dt, this.doorOpen, this.map);
       if (pulse && sprinting) this.noise(p);
@@ -316,6 +318,17 @@ export class Game {
   private capture(hunter: Player, s: Player) {
     s.captures++; hunter.caught++;
     s.spot = -1; s.y = 0; s.vy = 0; s.rescue = 0; s.rooted = 0;
+    const soloMode = this.list.some(p => p.ai) && this.list.filter(p => p.role === 'survivor').length === 1;
+    if (soloMode && s.captures < 3) {
+      // Solo Second Wind: survive up to 2 hits with brief protection + haste while AI recovers
+      s.status = 'active';
+      s.captureLeft = 0;
+      s.invuln = 5;
+      hunter.attackCd = 4;
+      hunter.rooted = 1.8;
+      this.say(hunter, 'caught');
+      return;
+    }
     s.status = s.captures >= 3 ? 'out' : 'captured';
     s.captureLeft = CFG.capture;
     this.say(hunter, 'caught'); this.say(s, 'help');
@@ -394,6 +407,7 @@ export class Game {
         trapCd: Math.ceil(me.trapCd), trapsLeft: hunter ? Math.max(0, CFG.maxTraps - this.traps.filter(t => t.owner === id).length) : 0,
         rooted: me.rooted > 0, invuln: me.invuln > 0, haste: me.role === 'survivor' && me.invuln > CFG.rescueInvuln - 1.5,
         captureLeft: Math.ceil(me.captureLeft), rematch: me.rematch, advice,
+        lives: Math.max(0, 3 - me.captures), solo: this.list.some(p => p.ai),
         reward: this.phase === 'results' ? this.reward(me) : 0,
       },
       players: this.list.map(p => {

@@ -132,10 +132,21 @@ console.log('maps: passed');
   assert.equal(g.phase, 'playing');
   run(g, 2);
   assert.ok(Math.hypot(ai.x - aiStart.x, ai.z - aiStart.z) > 1, 'AI hunter patrols/moves during match');
-  // Place solo right in front of AI hunter in clear line -> AI catches solo
+  // 1st hit in solo triggers Second Wind (5s invuln, AI pauses, 2 lives left)
   put(ai, { x: 0, z: 0 }); put(solo, { x: 1, z: 0 });
-  run(g, 0.5);
-  assert.equal(g.phase, 'results');
+  run(g, 0.2);
+  assert.equal(g.phase, 'playing', '1st hit does not instant-end solo match');
+  assert.equal(g.view(solo.id).me.lives, 2, '2 lives remaining after 1st hit');
+  assert.ok(g.view(solo.id).me.invuln, 'solo survivor gets protection after 1st hit');
+  // 2nd and 3rd hits eliminate solo survivor
+  run(g, 5.2);
+  put(ai, { x: 0, z: 0 }); put(solo, { x: 1, z: 0 });
+  run(g, 0.2);
+  assert.equal(g.view(solo.id).me.lives, 1, '1 life remaining after 2nd hit');
+  run(g, 5.2);
+  put(ai, { x: 0, z: 0 }); put(solo, { x: 1, z: 0 });
+  run(g, 0.2);
+  assert.equal(g.phase, 'results', '3rd capture ends solo match');
   assert.equal(g.winner, 'hunters');
   g.requestRematch(solo.id);
   assert.ok(g.time <= 1.5, 'solo rematch immediately speeds up return');
