@@ -139,7 +139,7 @@ export class Game {
   }
 
   start(random = Math.random) {
-    for (const p of this.list) if (p.ai) this.players.delete(p.id);
+    for (const p of this.list) if (p.ai || !p.connected) this.players.delete(p.id);
     this.brains.clear();
     const l = this.list;
     if (l.length < 1) return false;

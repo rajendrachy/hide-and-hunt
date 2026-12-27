@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAPS, exitDoor, Box, MapDef } from '../../shared/map';
 import { LINES_BY_LANG, LineId, Lang, CHARS } from '../../shared/chars';
-import { buildCharacter, animate, disposeCharacters, Rig } from './characters';
+import { buildCharacter, animate, Rig } from './characters';
 import { step, CFG } from '../../shared/rules';
 import type { View } from '../../server/game';
 import type { Quality } from './settings';
@@ -492,7 +492,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       camera.position.set(me.x, 1.5, me.z); camera.rotation.set(controls.pitch, controls.yaw, 0);
     } else {
       const t = follow(me.x, me.y, me.z);
-      if (mineAvatar) mineAvatar.rig.root.visible = t > 0.25;
+      if (mineAvatar) mineAvatar.rig.root.visible = t > 0.08;
     }
     renderer.render(scene, camera);
   }
@@ -508,7 +508,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     dispose() {
       cancelAnimationFrame(raf); observer.disconnect();
       for (const id of [...avatars.keys()]) removeAvatar(id);
-      disposeCharacters(); owned.forEach(o => o.dispose()); renderer.dispose();
+      owned.forEach(o => o.dispose()); renderer.dispose();
     },
   };
 }

@@ -19,6 +19,7 @@ const lowMemory = ((navigator as any).deviceMemory ?? 4) < 4;
 
 export default function App() {
   const [room, setRoom] = useState<Room | null>(null);
+  const activeRoom = useRef<Room | null>(null);
   const [view, setView] = useState<Snapshot | null>(null);
   const viewRef = useRef<View | null>(null);
   const [name, setName] = useState(() => stored('hh-name', ''));
@@ -63,16 +64,24 @@ export default function App() {
   }, [view]);
 
   function attach(r: Room) {
+    if (activeRoom.current && activeRoom.current !== r) {
+      leaving.current = true;
+      try { activeRoom.current.leave(true); } catch { /* ignore */ }
+    }
+    activeRoom.current = r;
     leaving.current = false;
     rtc.current?.dispose();
     rtc.current = new VoiceChat(r, msg => setError(msg));
     setMicOn(false);
     remember(r); setRoom(r); setError(''); setLost(false); setPanel('');
     r.onMessage('say', () => {});
-    r.onMessage('s', (v: Snapshot) => { viewRef.current = v; setView(v); remember(r); });
+    r.onMessage('s', (v: Snapshot) => {
+      if (activeRoom.current !== r) return;
+      viewRef.current = v; setView(v); remember(r);
+    });
     r.onMessage('pong', () => {});
     r.onLeave(async (code) => {
-      if (leaving.current) return;
+      if (leaving.current || activeRoom.current !== r) return;
       const phase = viewRef.current?.phase;
       if (code === 1000 || code === 4000) return reset(code === 4000 ? 'Removed from room.' : '');
       if (!phase || phase === 'lobby' || phase === 'results') return reset('Disconnected from room.');
@@ -94,6 +103,7 @@ export default function App() {
     });
   }
   function reset(message = '') {
+    activeRoom.current = null;
     rtc.current?.dispose(); rtc.current = null; setMicOn(false);
     remember(null); setRoom(null); setView(null); viewRef.current = null; setLost(false); setPanel(''); setEditing(false); setError(message);
   }
@@ -138,7 +148,13 @@ export default function App() {
   };
 
   async function connect(kind: 'solo' | 'quick' | 'create' | 'join') {
+    if (busy) return;
     setBusy(true); setError('');
+    if (activeRoom.current) {
+      leaving.current = true;
+      try { activeRoom.current.leave(true); } catch { /* ignore */ }
+      reset();
+    }
     const playerName = auth && !auth.guest ? auth.username : (name.trim() || 'Player');
     keep('hh-name', playerName);
     const opts = { name: playerName, char, hunter, uid: activeUid };
@@ -531,7 +547,7 @@ export default function App() {
       </main>
     );
   } else {
-    screen = <GameScreen room={room} view={view} viewRef={viewRef} settings={settings} setSettings={setSettings}
+    screen = <GameScreen key={`${room.roomId}:${room.sessionId}`} room={room} view={view} viewRef={viewRef} settings={settings} setSettings={setSettings}
       editing={editing} doneEditing={() => setEditing(false)} onPause={() => setPanel('settings')} onExit={leave} micOn={micOn} toggleMic={toggleMic} />;
   }
 
