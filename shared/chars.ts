@@ -120,6 +120,39 @@ export const progressLine = (pct: number, nextTask: string, lang: Lang): string 
   return `${pct} percent work completed! Next task: ${nextTask}`;
 };
 
+export const promptLine = (prompt: string, lang: Lang): string => {
+  if (!prompt || lang === 'en') return prompt;
+  if (prompt.startsWith('Hold to rescue ')) {
+    const name = prompt.slice('Hold to rescue '.length);
+    return lang === 'hi' ? `${name} को बचाने के लिए यूज़ दबाए रखें` : `${name} लाई बचाउन युज थिचिराख्नुहोस्`;
+  }
+  const hi: Record<string, string> = {
+    'Hold to repair': 'जनरेटर ठीक करने के लिए यूज़ दबाए रखें',
+    'Hold to unlock Fuse Box': 'फ्यूज़ बॉक्स खोलने के लिए यूज़ दबाए रखें',
+    'Hold to destroy Hunter Totem': 'हंटर टोटम नष्ट करने के लिए यूज़ दबाए रखें',
+    'Grab Secret Evidence': 'सीक्रेट सबूत उठाएँ',
+    'Ring bell (distract hunter)': 'हंटर को भटकाने के लिए घंटी बजाएँ',
+    'Grab Wooden Stick (Defense)': 'लकड़ी की छड़ी उठाएँ',
+    'Grab Shield Charm (Defense)': 'सुरक्षा शील्ड उठाएँ',
+    'Take key': 'चाबी उठाएँ',
+    'Hide': 'अलमारी में छिपें',
+    'Leave hiding place': 'बाहर निकलें',
+  };
+  const ne: Record<string, string> = {
+    'Hold to repair': 'जेनेरेटर मर्मत गर्न युज थिचिराख्नुहोस्',
+    'Hold to unlock Fuse Box': 'फ्युज बक्स खोल्न युज थिचिराख्नुहोस्',
+    'Hold to destroy Hunter Totem': 'हन्टर टोटम नष्ट गर्न युज थिचिराख्नुहोस्',
+    'Grab Secret Evidence': 'गोप्य प्रमाण उठाउनुहोस्',
+    'Ring bell (distract hunter)': 'हन्टरलाई भड्काउन घण्टी बजाउनुहोस्',
+    'Grab Wooden Stick (Defense)': 'काठको लट्ठी उठाउनुहोस्',
+    'Grab Shield Charm (Defense)': 'सुरक्षा शिल्ड उठाउनुहोस्',
+    'Take key': 'साँचो उठाउनुहोस्',
+    'Hide': 'दराजमा लुक्नुहोस्',
+    'Leave hiding place': 'बाहिर निस्कनुहोस्',
+  };
+  return (lang === 'hi' ? hi[prompt] : ne[prompt]) ?? prompt;
+};
+
 export const CHAT: LineId[] = ['here', 'danger', 'hide', 'hello'];
 export const TIPS = [
   'Sprinting makes noise. Walk when the hunter is near.', 'A heartbeat means danger.', 'Stand still and hold Use to repair or rescue.',

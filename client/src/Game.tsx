@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
-import { CHARS, HUNTERS, LINES_BY_LANG, CHAT, TIPS, LineId, charRoleTask, progressLine } from '../../shared/chars';
+import { CHARS, HUNTERS, LINES_BY_LANG, CHAT, TIPS, LineId, charRoleTask, progressLine, promptLine } from '../../shared/chars';
 import { MAPS, exitDoor } from '../../shared/map';
 import MapArt from './MapArt';
 import { speak } from './voice';
@@ -40,12 +40,22 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const [toast, setToast] = useState('');
   const prevState = useRef<{ keys: number; gens: number; fuse: boolean; totem: boolean; evidence: boolean; open: boolean; lives: number; pct: number; item: string } | null>(null);
   const lastSpokenMilestone = useRef(0);
+  const lastPrompt = useRef({ text: '', at: 0 });
   const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 10);
   const [tip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
   useEffect(() => {
     if (view.phase === 'prep') lastSpokenMilestone.current = 0;
   }, [view.phase]);
+  useEffect(() => {
+    const p = me.prompt;
+    if (!p) { lastPrompt.current.text = ''; return; }
+    const now = performance.now();
+    if (p !== lastPrompt.current.text && now - lastPrompt.current.at > 2200) {
+      lastPrompt.current = { text: p, at: now };
+      if (set.current.voice) speak(promptLine(p, set.current.lang), 1.05, 1.04, set.current.lang);
+    }
+  }, [me.prompt]);
   useEffect(() => {
     const gensDone = view.gens.filter(x => x >= 1).length;
     const fuseDone = view.fuse >= 1;
@@ -370,7 +380,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             <button onClick={e => { e.currentTarget.blur(); setWatch(w => w + 1); }}>Next player</button>
           </div>
         )}
-        {me.prompt && <p className="prompt">{desktop ? `[E] ${me.prompt}` : me.prompt}</p>}
+        {me.prompt && <p className="prompt">{desktop ? `[E] ${promptLine(me.prompt, settings.lang)}` : promptLine(me.prompt, settings.lang)}</p>}
         {me.progress > 0 && <div className="pbar"><i style={{ width: `${Math.round(me.progress * 100)}%` }} /></div>}
       </div>
 
