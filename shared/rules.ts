@@ -2,17 +2,17 @@ import { MapDef, Box, exitDoor, BOUNDS } from './map';
 
 export const R = 0.4;
 export const CFG = {
-  prep: 60, match: 360, results: 20, capture: 45, rescue: 4, repair: 14,
-  keysNeeded: 3, walk: 3.8, sprint: 6.4, hunterWalk: 3.9, hunterSprint: 5.5,
+  prep: 60, match: 480, results: 20, capture: 45, rescue: 4, repair: 14,
+  keysNeeded: 3, walk: 3.9, sprint: 6.6, hunterWalk: 3.8, hunterSprint: 5.4,
   maxPlayers: 10, reconnect: 40, maxTraps: 3,
-  blackout: 8, frenzy: 60, frenzyBoost: 0.6,
-  rescueInvuln: 3, rescueHaste: 0.8, catchChance: 0.4,
+  blackout: 8, frenzy: 60, frenzyBoost: 0.5,
+  rescueInvuln: 3, rescueHaste: 0.8, catchChance: 0.35,
 };
 export { CHARS } from './chars';
 export type Move = { x: number; z: number; y: number; vy: number };
 export type Input = { mx: number; mz: number; sprint: boolean; yaw: number; seq: number; use: boolean };
 
-export const westGate: Box = { x: -18, z: 0, w: 0.4, d: 5, h: 3 };
+export const westGate: Box = { x: -28, z: 0, w: 0.5, d: 6, h: 4 };
 
 /** Movement used by both the server (authoritative) and the client (prediction). */
 export function step(p: Move, mx: number, mz: number, speed: number, dt: number, doorOpen: boolean, map: MapDef, prep = false) {

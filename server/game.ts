@@ -275,13 +275,13 @@ export class Game {
       if (p.stamina > 30) p.tired = false;
       const rescueHaste = !hunter && p.invuln > CFG.rescueInvuln - 1.5 ? CFG.rescueHaste : 0;
       const walkSpd = p.ai ? 3.3 : hunter ? CFG.hunterWalk : CFG.walk;
-      const sprintSpd = p.ai ? 5.1 : hunter ? CFG.hunterSprint : CFG.sprint;
+      const sprintSpd = p.ai ? 4.9 : hunter ? CFG.hunterSprint : CFG.sprint;
       const speed = frozen ? 0 : sprinting
         ? sprintSpd + (adrenaline ? 1 : 0) + rescueHaste
         : walkSpd + rescueHaste;
       const boost = hunter && this.frenzy ? CFG.frenzyBoost : 0;
       step(p, p.input.mx, p.input.mz, frozen ? 0 : speed + boost, dt, this.doorOpen, this.map, this.phase === 'prep');
-      if (hunter && p.x < -17.6) p.x = -17.6; // Keep hunter inside the house; outside yard is survivor safe zone
+      if (hunter && p.x < -27.5) p.x = -27.5; // Keep hunter inside the estate; outside yard is survivor safe zone
       if (pulse && sprinting) this.noise(p);
       if (hunter) this.hunterUse(p, pressed); else this.survivorUse(p, pressed, dt, moving);
     }
@@ -301,8 +301,8 @@ export class Game {
         this.noises.push({ x: p.x, z: p.z, t: 4 });
       }
     }
-    // Escape either via the East Exit OR by returning outside the house (x < -19.2) once 100% work is done
-    if (this.doorOpen && (p.x > 18.6 || p.x < -19.2)) { p.status = 'escaped'; this.say(p, 'escape'); return; }
+    // Escape either via the East Exit OR by returning outside the house (x < -29.2) once 100% work is done
+    if (this.doorOpen && (p.x > 30.6 || p.x < -29.2)) { p.status = 'escaped'; this.say(p, 'escape'); return; }
 
     // Auto-catch keys, evidence & protective materials when walking close
     const autoKey = this.keys.find(k => !k.taken && dist(k, p) < 1.15);
@@ -397,10 +397,10 @@ export class Game {
     const target = this.list.find(o => o.role === 'survivor' && o.status === 'active' && o.invuln <= 0 && this.near(o, p, 1.6));
     const shielded = !target && this.list.some(o => o.role === 'survivor' && o.status === 'active' && o.invuln > 0 && this.near(o, p, 1.6));
     const spot = this.map.hideSpots.findIndex(s => this.near(s, p, 1.5));
-    p.prompt = target ? 'Catch (40%)' : shielded ? 'Target protected' : spot >= 0 ? 'Search hiding place' : '';
+    p.prompt = target ? 'Catch (35%)' : shielded ? 'Target protected' : spot >= 0 ? 'Search hiding place' : '';
     if (!pressed || p.attackCd > 0) return;
     if (target) {
-      p.attackCd = 2;
+      p.attackCd = 2.5;
       if (this.catchRoll() < CFG.catchChance) {
         this.capture(p, target);
       } else {

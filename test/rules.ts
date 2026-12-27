@@ -29,7 +29,7 @@ function match(n: number) {
   put(s, g.map.totem); press(g, s, 6.5);
   put(s, g.map.evidence); run(g, 0.1);
   assert.ok(g.doorOpen, 'door opens after all 5 missions');
-  put(s, { x: 17.5, z: 0 }); g.setInput(s.id, { mx: 1 }); run(g, 1);
+  put(s, { x: 29.5, z: 0 }); g.setInput(s.id, { mx: 1 }); run(g, 1);
   assert.equal(s.status, 'escaped'); assert.equal(g.winner, 'survivors');
   run(g, CFG.results + 1); assert.equal(g.phase, 'lobby');
 }
@@ -55,7 +55,7 @@ function match(n: number) {
 }
 // thin-wall clearLine, trapped cannot hide, fast rematch
 {
-  assert.equal(clearLine({ x: -8, z: -2.65 }, { x: -8, z: -3.35 }, MAPS.mansion.walls), false, 'thin wall blocks short ray');
+  assert.equal(clearLine({ x: -8, z: -4.65 }, { x: -8, z: -5.35 }, MAPS.mansion.walls), false, 'thin wall blocks short ray');
   assert.equal(clearLine({ x: -12, z: -1 }, { x: -11, z: 1 }, MAPS.mansion.walls), true, 'open hallway has clear line');
   const { g, hunters: [h], survivors: [s] } = match(2);
   put(h, { x: hideSpots[0].x + 2, z: hideSpots[0].z });
@@ -77,7 +77,7 @@ function match(n: number) {
 // no catching through walls, time-out, two hunters for big lobbies, movement limits
 {
   const { g, hunters: [h], survivors: [s] } = match(2);
-  put(h, { x: -8, z: -2.4 }); put(s, { x: -8, z: -3.6 }); press(g, h);
+  put(h, { x: -8, z: -4.4 }); put(s, { x: -8, z: -5.6 }); press(g, h);
   assert.equal(s.status, 'active');
   put(s, { x: -15, z: 0 }); const x = s.x;
   g.setInput(s.id, { mx: 999 }); run(g, 1); assert.ok(s.x - x <= CFG.walk + 0.2, 'speed hack clamped');
@@ -101,7 +101,7 @@ console.log('rules: all passed');
 }
 // every map: all objectives reachable from the start, and voting picks the winner
 for (const id of MAP_IDS) {
-  const map = MAPS[id], S = 0.25, seen = new Set<string>(), todo: Pt[] = [survivorSpawns[0]], reached: Pt[] = [];
+  const map = MAPS[id], S = 0.5, seen = new Set<string>(), todo: Pt[] = [survivorSpawns[0]], reached: Pt[] = [];
   while (todo.length) {
     const c = todo.pop()!;
     for (const [dx, dz] of [[S, 0], [-S, 0], [0, S], [0, -S]]) {
@@ -113,8 +113,8 @@ for (const id of MAP_IDS) {
       seen.add(k); todo.push(n); reached.push(n);
     }
   }
-  for (const t of [...map.hideSpots, ...map.keySpawns, ...map.generators, map.fuseBox, map.totem, map.evidence, ...hunterSpawns, ...survivorSpawns, { x: 17, z: 0 }])
-    assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.2), `${id}: unreachable ${t.x},${t.z}`);
+  for (const t of [...map.hideSpots, ...map.keySpawns, ...map.generators, map.fuseBox, map.totem, map.evidence, ...hunterSpawns, ...survivorSpawns, { x: 29, z: 0 }])
+    assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.5), `${id}: unreachable ${t.x},${t.z}`);
   const g = new Game(); g.add('a', 'A', 'runner'); g.add('b', 'B', 'medic'); g.vote('a', id); g.vote('b', id); g.start();
   assert.equal(g.map.id, id);
 }
@@ -126,30 +126,30 @@ console.log('maps: passed');
   g.add('s2', 'S2', 'medic');
   g.start(() => 0.5);
   const surv = g.list.find(p => p.role === 'survivor') ?? s;
-  surv.x = -19; surv.z = 0;
+  surv.x = -29; surv.z = 0;
   g.setInput(surv.id, { mx: 1, sprint: true });
   run(g, 2);
-  assert.ok(surv.x <= -18.3, 'survivor blocked outside house during prep');
+  assert.ok(surv.x <= -28.3, 'survivor blocked outside house during prep');
   run(g, CFG.prep);
   assert.equal(g.phase, 'playing');
   g.setInput(surv.id, { mx: 1, sprint: true });
   run(g, 1);
-  assert.ok(surv.x > -17, 'survivor enters house once prep ends');
+  assert.ok(surv.x > -27, 'survivor enters house once prep ends');
 }
-// 40% hunter catching capacity & survivor higher running capacity
+// 35% hunter catching capacity & survivor higher running capacity
 {
   assert.ok(CFG.sprint > CFG.hunterSprint, 'survivor sprints faster than hunter');
   const { g, hunters: [h], survivors: [s] } = match(2);
   put(h, { x: 0, z: 0 }); put(s, { x: 1, z: 0 });
-  g.catchRoll = () => 0.41; // >= 0.4 -> miss / survivor slips away
+  g.catchRoll = () => 0.36; // >= 0.35 -> miss / survivor slips away
   press(g, h);
-  assert.equal(s.status, 'active', '60% slip-away keeps survivor active');
+  assert.equal(s.status, 'active', '65% slip-away keeps survivor active');
   assert.ok(s.invuln > 0, 'slip-away grants brief protection');
-  run(g, 2.2);
-  g.catchRoll = () => 0.39; // < 0.4 -> 40% catch succeeds
+  run(g, 2.7);
+  g.catchRoll = () => 0.34; // < 0.35 -> 35% catch succeeds
   put(h, { x: 0, z: 0 }); put(s, { x: 1, z: 0 });
   press(g, h);
-  assert.equal(s.status, 'captured', '40% catch succeeds when roll < 0.4');
+  assert.equal(s.status, 'captured', '35% catch succeeds when roll < 0.35');
 }
 // auto-catch key, stick defense, bell distraction, workPct, and escape outside
 {
@@ -184,7 +184,7 @@ console.log('maps: passed');
   put(s, g.map.evidence); run(g, 0.1);
   assert.equal(g.view(s.id).workPct, 100, '100% work completed');
   assert.ok(g.doorOpen);
-  put(s, { x: -19.5, z: 0 }); run(g, 0.1);
+  put(s, { x: -29.5, z: 0 }); run(g, 0.1);
   assert.equal(s.status, 'escaped', 'returning outside after 100% wins');
   assert.equal(g.winner, 'survivors');
   console.log('items & bells: passed');

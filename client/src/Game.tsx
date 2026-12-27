@@ -271,9 +271,9 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     targetPt = { x: capturedMate.pos[0], z: capturedMate.pos[1], label: `Rescue ${capturedMate.name}` };
   } else if (view.open) {
     mission = 'Go outside the house to win!';
-    const dWest = Math.hypot(-19.5 - me.x, 0 - me.z);
+    const dWest = Math.hypot(-29.5 - me.x, 0 - me.z);
     const dEast = Math.hypot(exitDoor.x - me.x, exitDoor.z - me.z);
-    targetPt = dWest < dEast ? { x: -19.5, z: 0, label: 'Outside Yard' } : { x: exitDoor.x, z: exitDoor.z, label: 'East Exit' };
+    targetPt = dWest < dEast ? { x: -29.5, z: 0, label: 'Outside Yard' } : { x: exitDoor.x, z: exitDoor.z, label: 'East Exit' };
   } else {
     const parts: string[] = [];
     if (keysLeft > 0) parts.push(`${keysLeft} key${keysLeft > 1 ? 's' : ''}`);
@@ -422,11 +422,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       </div>
 
       {!spectator && (
-        <svg viewBox="-23 -15 42 30" className="radar" aria-label="Tactical Radar">
-          <rect x="-23" y="-15" width="42" height="30" fill="#0d0b16cc" />
-          <rect x="-23" y="-14" width="5" height="28" fill="#17241988" />
+        <svg viewBox="-37 -25 69 50" className="radar" aria-label="Tactical Radar">
+          <rect x="-37" y="-25" width="69" height="50" fill="#0d0b16cc" />
+          <rect x="-36" y="-24" width="8" height="48" fill="#17241988" />
           {mapDef.walls.map((w, i) => <rect key={i} x={w.x - w.w / 2} y={w.z - w.d / 2} width={w.w} height={w.d} fill="#4b4368" />)}
-          <rect x={exitDoor.x - 0.4} y="-2" width="0.8" height="4" fill={view.open ? '#7ddf8a' : '#ff4d5a'} />
+          <rect x={exitDoor.x - 0.5} y="-3" width="1" height="6" fill={view.open ? '#7ddf8a' : '#ff4d5a'} />
           {!hunter && view.keys.map((k, i) => <circle key={'k' + i} cx={k[0]} cy={k[1]} r="0.55" fill="#ffd34d" />)}
           {mapDef.generators.map((g, i) => <circle key={'g' + i} cx={g.x} cy={g.z} r="0.7" fill={view.gens[i] >= 1 ? '#7ddf8a' : '#ff9f43'} />)}
           {!hunter && view.fuse < 1 && <rect x={mapDef.fuseBox.x - 0.6} y={mapDef.fuseBox.z - 0.6} width="1.2" height="1.2" fill="#ff6b76" />}

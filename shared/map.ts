@@ -6,82 +6,124 @@ export type MapDef = {
   fuseBox: Pt; totem: Pt; evidence: Pt;
   theme: { sky: number; floor: [string, string]; wall: [string, string]; prop: [string, string]; hide: [string, string]; light: [number, number, number] };
 };
-const T = 0.4;
-const H = (x1: number, x2: number, z: number, h = 3): Box => ({ x: (x1 + x2) / 2, z, w: x2 - x1, d: T, h });
-const V = (z1: number, z2: number, x: number, h = 3): Box => ({ x, z: (z1 + z2) / 2, w: T, d: z2 - z1, h });
+const T = 0.5;
+const H = (x1: number, x2: number, z: number, h = 4): Box => ({ x: (x1 + x2) / 2, z, w: x2 - x1, d: T, h });
+const V = (z1: number, z2: number, x: number, h = 4): Box => ({ x, z: (z1 + z2) / 2, w: T, d: z2 - z1, h });
 const F = (x: number, z: number, w: number, d: number): Box => ({ x, z, w, d, h: 0.8, low: true });
 
-export const BOUNDS = { minX: -23, maxX: 18, minZ: -14, maxZ: 14 };
-// Every map shares the outer wall (with a west courtyard entrance and east exit) and the outside survivor yard.
+export const BOUNDS = { minX: -36, maxX: 30, minZ: -24, maxZ: 24 };
+// Every map shares the outer wall (west courtyard entrance at x=-28, east exit at x=30) and the outside planning yard.
 const outer = [
-  H(-18.2, 18.2, -14), H(-18.2, 18.2, 14),
-  V(-14, -2.5, -18), V(2.5, 14, -18),
-  V(-14, -2, 18), V(2, 14, 18),
+  H(-28.25, 30.25, -24), H(-28.25, 30.25, 24),
+  V(-24, -3, -28), V(3, 24, -28),
+  V(-24, -3, 30), V(3, 24, 30),
 ];
-export const exitDoor: Box = { x: 18, z: 0, w: T, d: 4, h: 3, door: true };
+export const exitDoor: Box = { x: 30, z: 0, w: T, d: 6, h: 4, door: true };
 // All joining survivors spawn together outside the West Entrance Gate so they can plan as a team before entering.
-export const survivorSpawns: Pt[] = [-1, 0, 1, 2, -2].flatMap(i => [{ x: -20.8, z: i * 0.9 }, { x: -19.8, z: i * 0.9 }]);
-export const hunterSpawns: Pt[] = [{ x: 13, z: 0 }, { x: 14.5, z: 1 }];
+export const survivorSpawns: Pt[] = [-1, 0, 1, 2, -2].flatMap(i => [{ x: -32.2, z: i * 1.1 }, { x: -30.8, z: i * 1.1 }]);
+export const hunterSpawns: Pt[] = [{ x: 22, z: 0 }, { x: 24, z: 2 }];
 const P = (list: number[][]): Pt[] => list.map(([x, z]) => ({ x, z }));
 
-const corners = P([[-17, -13], [-7, -13], [5, -13], [17, -13], [-17, 13], [-7, 13], [5, 13], [17, 13], [-17, -4], [17, 4], [-3, -4], [3, 4]]);
-const keys = P([[-16, -9], [-9, -12], [3, -11], [15, -11], [-15, 11], [-3, 11], [9, 12], [16, 7], [-16, 0]]);
-const gens = P([[-12, -12.5], [12, -5], [0, 12.5]]);
-const lamps = P([[-12, -8], [0, -9], [12, -8], [-12, 8], [0, 9], [12, 8], [-10, 0], [4, 0], [17, 0]]);
-const bells = P([[-11, -1.2], [2, 1.2], [10, -10]]);
-const itemSpawns = P([[-15, -6], [-4, 6], [6, -7], [14, 10]]);
-const fuseBox: Pt = { x: 15, z: -12.5 };
-const totem: Pt = { x: 15, z: 11.5 };
-const evidence: Pt = { x: 2, z: -12 };
+const corners = P([
+  [-26.5, -22.5], [-14, -22.5], [2, -22.5], [16, -22.5], [28.5, -22.5],
+  [-26.5, 22.5], [-14, 22.5], [2, 22.5], [16, 22.5], [28.5, 22.5],
+  [-26.5, -7], [28.5, 7], [-6, -7], [6, 7], [-16, 8], [16, -8],
+]);
+const keys = P([
+  [-24, -17], [-14, -20], [-2, -19], [12, -20], [25, -18],
+  [-24, 17], [-10, 20], [4, 19], [18, 20], [26, 15],
+  [-20, 0], [8, -1],
+]);
+const gens = P([[-19, -20], [20, -11], [2, 20]]);
+const lamps = P([
+  [-20, -14], [0, -15], [20, -14],
+  [-20, 14], [0, 15], [20, 14],
+  [-18, 0], [0, 0], [18, 0], [28, 0],
+]);
+const bells = P([[-18, -2], [2, 2.5], [16, -15], [16, 15]]);
+const itemSpawns = P([[-22, -10], [-8, 12], [8, -12], [22, 16], [-12, -12], [22, -16]]);
+const fuseBox: Pt = { x: 25, z: -21 };
+const totem: Pt = { x: 25, z: 21 };
+const evidence: Pt = { x: 2, z: -21 };
 
 export const MAPS: Record<MapId, MapDef> = {
   mansion: {
-    id: 'mansion', name: 'Haunted Mansion', info: 'Candlelit rooms and tight doorways',
+    id: 'mansion', name: 'Grand 4-Story Mansion', info: 'Huge 4-story estate with wings, halls & towers',
     walls: [...outer,
-      H(-18, -13, -3), H(-10, -1.5, -3), H(1.5, 10, -3), H(13, 18, -3), H(-18, -13, 3), H(-10, -1.5, 3), H(1.5, 10, 3), H(13, 18, 3),
-      V(-14, -10, -6), V(-7, -3, -6), V(-14, -10, 6), V(-7, -3, 6), V(3, 7, -6), V(10, 14, -6), V(3, 7, 6), V(10, 14, 6)],
-    furniture: [F(-12, -8.5, 3, 1.4), F(0, -8, 4, 2), F(12, -8.5, 1.4, 3.5), F(-12, 8.5, 1.4, 3.5), F(0, 8, 4, 2), F(12, 8.5, 3, 1.4), F(-7, 0, 1.2, 1.2), F(7, 0, 1.2, 1.2)],
+      // Grand central corridor walls with wide archways
+      H(-28, -20, -5), H(-15, -3, -5), H(3, 15, -5), H(21, 30, -5),
+      H(-28, -20, 5), H(-15, -3, 5), H(3, 15, 5), H(21, 30, 5),
+      // North & South wing room dividers
+      V(-24, -17, -12), V(-11, -5, -12),
+      V(-24, -17, 0), V(-11, -5, 0),
+      V(-24, -17, 12), V(-11, -5, 12),
+      V(5, 11, -12), V(17, 24, -12),
+      V(5, 11, 0), V(17, 24, 0),
+      V(5, 11, 12), V(17, 24, 12),
+      // Interior grand pillars
+      ...[[-8, 0], [8, 0], [-20, -14], [20, -14], [-20, 14], [20, 14]].map(([x, z]): Box => ({ x, z, w: 1.2, d: 1.2, h: 4 })),
+    ],
+    furniture: [
+      F(-19, -14, 4, 1.8), F(-6, -15, 4.5, 2), F(6, -15, 4.5, 2), F(20, -15, 3, 4),
+      F(-19, 14, 3, 4), F(-6, 15, 4.5, 2), F(6, 15, 4.5, 2), F(20, 14, 4, 1.8),
+      F(-14, 0, 1.6, 1.6), F(14, 0, 1.6, 1.6),
+    ],
     hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
     theme: { sky: 0x0a0710, floor: ['#6b4a35', '#2b1c14'], wall: ['#6d5a70', '#54435a'], prop: ['#7a3b32', '#3a1a16'], hide: ['#4c3322', '#1d120b'], light: [1, 0.76, 0.46] },
   },
   school: {
-    id: 'school', name: 'Abandoned School', info: 'A long corridor and rows of desks',
+    id: 'school', name: 'Giant Academy', info: 'Multi-wing school with classrooms & gym',
     walls: [...outer,
-      H(-18, -15, -3), H(-12, -6, -3), H(-3, 3, -3), H(6, 12, -3), H(15, 18, -3),
-      H(-18, -13, 3), H(-10, -1.5, 3), H(1.5, 10, 3), H(13, 18, 3),
-      V(-14, -3, -9), V(-14, -3, 0), V(-14, -3, 9), V(3, 8, 0), V(11, 14, 0)],
-    furniture: [-13.5, -4.5, 4.5, 13.5].flatMap(x => [F(x - 1.5, -8, 1.2, 0.7), F(x + 1.5, -8, 1.2, 0.7), F(x - 1.5, -10.5, 1.2, 0.7), F(x + 1.5, -10.5, 1.2, 0.7)])
-      .concat([F(-9, 8, 6, 1), F(9, 8, 6, 1)]),
+      H(-28, -22, -5), H(-17, -7, -5), H(-2, 8, -5), H(13, 23, -5), H(26, 30, -5),
+      H(-28, -20, 5), H(-15, -3, 5), H(3, 15, 5), H(21, 30, 5),
+      V(-24, -5, -14), V(-24, -5, 0), V(-24, -5, 14),
+      V(5, 14, -10), V(18, 24, -10),
+      V(5, 14, 8), V(18, 24, 8),
+    ],
+    furniture: [-21, -7, 7, 21].flatMap(x => [
+      F(x - 2, -13, 1.6, 0.8), F(x + 2, -13, 1.6, 0.8),
+      F(x - 2, -17, 1.6, 0.8), F(x + 2, -17, 1.6, 0.8),
+    ]).concat([F(-18, 14, 7, 1.2), F(0, 14, 7, 1.2), F(18, 14, 7, 1.2)]),
     hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
     theme: { sky: 0x060b0c, floor: ['#5b6660', '#353d39'], wall: ['#62756b', '#4a5a52'], prop: ['#7b6a45', '#3d3320'], hide: ['#3f5561', '#1c2a31'], light: [0.7, 0.95, 0.82] },
   },
   forest: {
-    id: 'forest', name: 'Dark Forest', info: 'Open ground, trees and old cabins',
+    id: 'forest', name: 'Deep Forest & 4 Cabins', info: 'Huge woods with 4 multi-room houses',
     walls: [...outer,
-      // two ruined cabins
-      H(-9, -4, -10), V(-10, -5, -9), H(-9, -6.5, -5), H(5, 10, 10), V(5, 10, 10), H(7.5, 10, 5),
-      ...[[-15, -7], [-13, 6], [-10, 11], [-8, -1.5], [-5, 6], [-2, -5], [-1, 3], [1, -11], [3, 8], [5, -5], [7, 1.5], [9, -10], [11, 4], [13, -3.5], [14, -8], [15, 10], [-14, -11], [-3, 12], [12, 12], [-11, -6]]
-        .map(([x, z]): Box => ({ x, z, w: 0.8, d: 0.8, h: 4.5 }))],
-    furniture: [F(-12, 2.5, 3, 0.9), F(0, 0, 1.4, 1.4), F(6, 6.5, 0.9, 3), F(2, -8, 3, 0.9)],
+      // House 1 (North-West Manor Cabin)
+      H(-22, -12, -19), V(-19, -11, -22), H(-22, -17, -11), V(-19, -14, -12),
+      // House 2 (North-East Ranger House)
+      H(8, 20, -19), V(-19, -10, 20), H(13, 20, -10), V(-19, -13, 8),
+      // House 3 (South-West Old Barn)
+      H(-22, -11, 19), V(10, 19, -22), H(-17, -11, 10), V(13, 19, -11),
+      // House 4 (South-East Lodge)
+      H(9, 21, 19), V(10, 19, 21), H(9, 15, 10), V(13, 19, 9),
+      // Tall pine trees scattered across the forest
+      ...[
+        [-24, -4], [-20, 4], [-15, -2], [-10, -8], [-8, 8], [-4, -16], [-3, 15],
+        [-2, -2], [3, -9], [4, 5], [7, -15], [12, 0], [15, 6], [19, -4],
+        [24, -12], [25, 9], [-25, 15], [-25, -21], [26, -21], [26, 20],
+        [-6, -21], [5, 21], [-14, 17], [14, -17],
+      ].map(([x, z]): Box => ({ x, z, w: 1.0, d: 1.0, h: 5.5 })),
+    ],
+    furniture: [F(-17, -15, 3.2, 1.1), F(14, -14, 3.2, 1.1), F(-16, 14, 3.2, 1.1), F(15, 14, 3.2, 1.1), F(0, 0, 1.8, 1.8)],
     hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
     theme: { sky: 0x08101c, floor: ['#3c4a30', '#232e1c'], wall: ['#4a3a2c', '#2b2119'], prop: ['#5b4a34', '#2e2418'], hide: ['#2f4a2c', '#152414'], light: [0.62, 0.76, 1] },
   },
   carnival: {
-    id: 'carnival', name: 'Dead Carnival', info: 'Neon tents, prize booths and funhouse lanes',
+    id: 'carnival', name: 'Mega Dead Carnival', info: 'Huge neon fairground, booths & big-top',
     walls: [...outer,
-      // north and south midway booth rows with wide openings
-      H(-18, -14, -4), H(-10, -4, -4), H(0, 6, -4), H(10, 15, -4),
-      H(-15, -10, 4), H(-6, 0, 4), H(4, 10, 4), H(14, 18, 4),
-      // booth dividers & funhouse baffles
-      V(-14, -9, -10), V(-14, -9, 2), V(-9, -4, 10),
-      V(4, 9, -8), V(9, 14, 0), V(4, 9, 10),
-      // big-top circus pillars along the central lane
-      ...[[-6, -1.5], [-6, 1.5], [0, -1.8], [0, 1.8], [6, -1.5], [6, 1.5]]
-        .map(([x, z]): Box => ({ x, z, w: 0.9, d: 0.9, h: 3.6 }))],
+      H(-28, -20, -6), H(-14, -4, -6), H(2, 12, -6), H(18, 26, -6),
+      H(-24, -14, 6), H(-8, 2, 6), H(8, 18, 6), H(22, 30, 6),
+      V(-24, -15, -16), V(-24, -15, 0), V(-15, -6, 14),
+      V(6, 15, -12), V(15, 24, 2), V(6, 15, 16),
+      ...[[-10, -2], [-10, 2], [0, -2.5], [0, 2.5], [10, -2], [10, 2], [20, -2], [20, 2]]
+        .map(([x, z]): Box => ({ x, z, w: 1.0, d: 1.0, h: 4.2 })),
+    ],
     furniture: [
-      F(-13, -8.5, 2.8, 1.1), F(-4, -9, 3.2, 1.2), F(6, -9, 2.8, 1.1), F(14, -9, 1.4, 2.8),
-      F(-13, 9, 1.4, 2.8), F(-4, 9, 3.2, 1.2), F(5, 9, 2.8, 1.1), F(14, 8.5, 2.6, 1.2),
-      F(10, 0, 1.3, 1.3),
+      F(-21, -14, 3.5, 1.3), F(-7, -15, 4, 1.4), F(7, -15, 3.5, 1.3), F(22, -15, 1.6, 3.5),
+      F(-21, 15, 1.6, 3.5), F(-7, 15, 4, 1.4), F(9, 15, 3.5, 1.3), F(22, 14, 3.2, 1.3),
+      F(15, 0, 1.5, 1.5),
     ],
     hideSpots: corners, keySpawns: keys, generators: gens, lamps, bells, itemSpawns, fuseBox, totem, evidence,
     theme: { sky: 0x110618, floor: ['#4b2848', '#241226'], wall: ['#7a2540', '#441328'], prop: ['#8a5a24', '#3d250d'], hide: ['#2e4668', '#152036'], light: [1, 0.56, 0.85] },

@@ -67,16 +67,31 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     geos.forEach(g => g.dispose());
     add(new THREE.Mesh(merged, own(new THREE.MeshBasicMaterial({ map: own(tex), vertexColors: true }))));
   };
-  const floor = new THREE.PlaneGeometry(52, 30, 72, 45); floor.rotateX(-Math.PI / 2); floor.translate(-3, 0, 0);
+  const floor = new THREE.PlaneGeometry(80, 56, 80, 56); floor.rotateX(-Math.PI / 2); floor.translate(-3, 0, 0);
   staticMesh([bake(floor, map)], texture(...theme.floor, 'planks'));
-  // West Entrance Gate frame + glowing Prep Barrier (blocks entry during 30s Prep)
+  // West Entrance Gate frame + glowing Prep Barrier (blocks entry during Prep)
   const gateMat = mat(0x2d3a2c);
-  for (const z of [-2.65, 2.65]) add(new THREE.Mesh(own(new THREE.BoxGeometry(0.55, 3.2, 0.3)), gateMat)).position.set(-18, 1.6, z);
-  add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 0.35, 5.6)), gateMat)).position.set(-18, 3.15, 0);
-  const prepBarrier = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.18, 3.0, 5.0)), mat(0xf0b35a, { transparent: true, opacity: 0.42, fog: false })));
-  prepBarrier.position.set(-18, 1.5, 0);
+  for (const z of [-3.2, 3.2]) add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 4.1, 0.35)), gateMat)).position.set(-28, 2.05, z);
+  add(new THREE.Mesh(own(new THREE.BoxGeometry(0.65, 0.4, 6.8)), gateMat)).position.set(-28, 4.1, 0);
+  const prepBarrier = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.2, 3.9, 6.0)), mat(0xf0b35a, { transparent: true, opacity: 0.42, fog: false })));
+  prepBarrier.position.set(-28, 1.95, 0);
   staticMesh(walls.map(b => bake(boxGeo(b), map)), texture(...theme.wall, map.id === 'forest' ? 'planks' : 'paper'));
   staticMesh(furniture.map(b => bake(boxGeo(b), map, 1.1)), texture(...theme.prop, 'planks'));
+  // Towering 3-4 story upper architecture (stories 2, 3 & 4 above y=4) for grand scale
+  if (map.id !== 'forest') {
+    const upperStories = [
+      { x: 1, z: -24, w: 58, d: 0.6, h: 8 },
+      { x: 1, z: 24, w: 58, d: 0.6, h: 8 },
+      { x: -28, z: 0, w: 0.6, d: 48, h: 6 },
+      { x: 30, z: 0, w: 0.6, d: 48, h: 8 },
+      // 4-story corner towers
+      { x: -26, z: -22, w: 4, d: 4, h: 11 },
+      { x: 28, z: -22, w: 4, d: 4, h: 11 },
+      { x: -26, z: 22, w: 4, d: 4, h: 11 },
+      { x: 28, z: 22, w: 4, d: 4, h: 11 },
+    ].map(b => boxGeo(b).translate(0, 4, 0));
+    staticMesh(upperStories.map(g => bake(g, map, 0.72)), texture(...theme.wall, 'paper'));
+  }
   // Detailed wardrobes (cabinet body + crown trim + double-door divider)
   const wardrobeGeos = hideSpots.map(s => {
     const parts = [
@@ -113,11 +128,10 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     }
   }
 
-  // moonlit windows on the outer walls
-  const pane = own(new THREE.PlaneGeometry(1.1, 1.3)), moonlight = mat(0x8fa8d8, { transparent: true, opacity: 0.55 });
-  if (map.id !== 'forest') for (const x of [-12, -2, 9]) for (const side of [-1, 1]) {
-    const w = add(new THREE.Mesh(pane, moonlight)); w.position.set(x, 1.8, side * 13.78); w.rotation.y = side > 0 ? Math.PI : 0;
-    const bar = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.08, 1.3, 0.02)), mat(0x120c0c))); bar.position.set(x, 1.8, side * 13.76);
+  // moonlit windows on the outer walls (multi-story)
+  const pane = own(new THREE.PlaneGeometry(1.4, 1.8)), moonlight = mat(0x8fa8d8, { transparent: true, opacity: 0.55 });
+  if (map.id !== 'forest') for (const x of [-18, -6, 6, 18]) for (const side of [-1, 1]) for (const y of [2.1, 6.2, 9.8]) {
+    const w = add(new THREE.Mesh(pane, moonlight)); w.position.set(x, y, side * 23.65); w.rotation.y = side > 0 ? Math.PI : 0;
   }
   // characters and lantern use cheap lights; the world itself is pre-lit
   const hemi = add(new THREE.HemisphereLight(0x9aa4d0, 0x24141a, 0.95));
@@ -131,8 +145,8 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   // Exit door, frame & illuminated EXIT sign
   const door = add(new THREE.Mesh(own(boxGeo(exitDoor)), mat(0x7a1f28)));
   const frameMat = mat(0x2a2533);
-  for (const z of [-2.15, 2.15]) add(new THREE.Mesh(own(new THREE.BoxGeometry(0.55, 3.2, 0.3)), frameMat)).position.set(18, 1.6, z);
-  add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 0.35, 4.6)), frameMat)).position.set(18, 3.15, 0);
+  for (const z of [-3.2, 3.2]) add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 4.1, 0.35)), frameMat)).position.set(30, 2.05, z);
+  add(new THREE.Mesh(own(new THREE.BoxGeometry(0.65, 0.4, 6.8)), frameMat)).position.set(30, 4.1, 0);
   const signCanvas = document.createElement('canvas'); signCanvas.width = 256; signCanvas.height = 96;
   const signCtx = signCanvas.getContext('2d')!;
   const signTex = own(new THREE.CanvasTexture(signCanvas)); signTex.colorSpace = THREE.SRGBColorSpace;
@@ -145,8 +159,8 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     signTex.needsUpdate = true;
   };
   drawSign(false);
-  const exitSign = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.18, 0.65, 1.8)), own(new THREE.MeshBasicMaterial({ map: signTex, fog: false }))));
-  exitSign.position.set(17.7, 3.45, 0);
+  const exitSign = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.18, 0.75, 2.1)), own(new THREE.MeshBasicMaterial({ map: signTex, fog: false }))));
+  exitSign.position.set(29.7, 4.55, 0);
   let lastOpenSign = false;
 
   const lampGeo = own(new THREE.SphereGeometry(0.12, 6, 4)), lampMat = mat(0xffd9a0);
