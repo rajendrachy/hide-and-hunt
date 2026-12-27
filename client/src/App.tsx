@@ -74,14 +74,21 @@ export default function App() {
     r.onLeave(async (code) => {
       if (leaving.current) return;
       const phase = viewRef.current?.phase;
-      if (code === 4000) return reset('Removed from room (kicked or opened in another tab).');
+      if (code === 1000 || code === 4000) return reset(code === 4000 ? 'Removed from room.' : '');
       if (!phase || phase === 'lobby' || phase === 'results') return reset('Disconnected from room.');
       setLost(true);
       const token = r.reconnectionToken;
-      for (let i = 0; i < 6; i++) {
-        await new Promise(res => setTimeout(res, 2000));
+      for (let i = 0; i < 4; i++) {
+        if (i > 0) await new Promise(res => setTimeout(res, 1500));
         if (leaving.current) return;
-        try { return attach(await client.reconnect(token)); } catch { /* keep trying */ }
+        try {
+          return attach(await client.reconnect(token));
+        } catch (err: any) {
+          const msg = String(err?.message ?? '').toLowerCase();
+          if (msg.includes('not found') || msg.includes('expired') || msg.includes('invalid') || err?.code === 4212) {
+            return reset('Match ended or session expired.');
+          }
+        }
       }
       reset('Connection lost. You were removed from the match.');
     });

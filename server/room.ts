@@ -134,8 +134,8 @@ export class HideRoom extends Room {
     p.input = { ...p.input, mx: 0, mz: 0, use: false, sprint: false };
     if (this.host === p.id) this.host = this.game.list.find(o => !o.ai && o.connected)?.id ?? this.host;
     try {
-      // Only hold spot for reconnection during an active match; in lobby remove immediately so no ghost remains.
-      if (consented || this.game.phase === 'lobby') throw new Error('left');
+      // Only hold spot for reconnection during an active match; in lobby/results remove immediately.
+      if (consented || this.game.phase === 'lobby' || this.game.phase === 'results') throw new Error('left');
       await this.allowReconnection(client, CFG.reconnect);
       p.connected = true;
     } catch {
