@@ -117,8 +117,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     if (hunter && me.trapCd <= 0 && me.status === 'active' && view.phase === 'playing') cue('trap', set.current.sound);
     room.send('action', 'trap');
   };
-  const tap = useRef({ jump, useAbility, setTrap });
-  tap.current = { jump, useAbility, setTrap };
+  const popFlare = () => {
+    if (!hunter && me.flares > 0 && me.status === 'active' && !me.rooted) cue('flare', set.current.sound);
+    room.send('action', 'flare');
+  };
+  const tap = useRef({ jump, useAbility, setTrap, popFlare });
+  tap.current = { jump, useAbility, setTrap, popFlare };
 
   useEffect(() => {
     scene.current = createScene(canvas.current!, ctl.current, () => viewRef.current,
@@ -141,6 +145,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         if (e.code === 'Space') tap.current.jump();
         if (e.code === 'KeyQ') tap.current.useAbility();
         if (e.code === 'KeyT') tap.current.setTrap();
+        if (e.code === 'KeyF') tap.current.popFlare();
       }
     };
     const lockChange = () => setLocked(document.pointerLockElement === canvas.current);
@@ -369,6 +374,25 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {me.progress > 0 && <div className="pbar"><i style={{ width: `${Math.round(me.progress * 100)}%` }} /></div>}
       </div>
 
+      {!spectator && desktop && (
+        <svg viewBox="-23 -15 42 30" className="radar" aria-label="Tactical Radar">
+          <rect x="-23" y="-15" width="42" height="30" fill="#0d0b16cc" />
+          <rect x="-23" y="-14" width="5" height="28" fill="#17241988" />
+          {mapDef.walls.map((w, i) => <rect key={i} x={w.x - w.w / 2} y={w.z - w.d / 2} width={w.w} height={w.d} fill="#4b4368" />)}
+          <rect x={exitDoor.x - 0.4} y="-2" width="0.8" height="4" fill={view.open ? '#7ddf8a' : '#ff4d5a'} />
+          {!hunter && view.keys.map((k, i) => <circle key={'k' + i} cx={k[0]} cy={k[1]} r="0.55" fill="#ffd34d" />)}
+          {mapDef.generators.map((g, i) => <circle key={'g' + i} cx={g.x} cy={g.z} r="0.7" fill={view.gens[i] >= 1 ? '#7ddf8a' : '#ff9f43'} />)}
+          {!hunter && view.fuse < 1 && <rect x={mapDef.fuseBox.x - 0.6} y={mapDef.fuseBox.z - 0.6} width="1.2" height="1.2" fill="#ff6b76" />}
+          {!hunter && view.totem < 1 && <circle cx={mapDef.totem.x} cy={mapDef.totem.z} r="0.7" fill="#c837ff" />}
+          {!hunter && !view.evidence && <rect x={mapDef.evidence.x - 0.5} y={mapDef.evidence.z - 0.5} width="1" height="1" fill="#4de8ff" />}
+          {view.players.filter(p => p.id !== me.id && p.pos && (hunter ? p.role === 'hunter' : p.role === 'survivor')).map(p => (
+            <circle key={p.id} cx={p.pos![0]} cy={p.pos![1]} r="0.7" fill={p.status === 'captured' ? '#ff4d5a' : '#7ddf8a'} />
+          ))}
+          {hunter && view.noises.map((n, i) => <circle key={'n' + i} cx={n[0]} cy={n[1]} r="0.75" fill="#ff4d5a" opacity="0.85" />)}
+          <circle cx={me.x} cy={me.z} r="0.85" fill="#ffffff" stroke="#f0b35a" strokeWidth="0.35" />
+        </svg>
+      )}
+
       {!spectator && !showTouch && (
         <div className="hotbar-wrap">
           <div className={`stamina pc ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
@@ -379,6 +403,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             <div className={`slot ${me.ability ? 'on' : me.cooldown ? 'cd' : ''}`}>
               <kbd>Q</kbd><span>{me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability}</span>
             </div>
+            {!hunter && (
+              <div className={`slot ${me.flares > 0 ? 'on' : 'cd'}`}>
+                <kbd>F</kbd><span>{me.flares > 0 ? `Flare (${me.flares})` : 'No Flare'}</span>
+              </div>
+            )}
             {hunter && (
               <div className={`slot ${me.trapCd ? 'cd' : ''}`}>
                 <kbd>T</kbd><span>{me.trapCd ? `${me.trapCd}s` : `Trap (${me.trapsLeft})`}</span>
@@ -395,6 +424,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {button('sprint', 'Sprint', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
         {button('jump', 'Jump', () => tap.current.jump())}
         {button('ability', me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability, () => tap.current.useAbility(), undefined, me.ability ? 'ready' : '')}
+        {!hunter && button('flare', me.flares > 0 ? 'Flare' : '0', () => tap.current.popFlare(), undefined, me.flares > 0 ? 'ready' : '')}
         {hunter && button('trap', me.trapCd ? `${me.trapCd}s` : `Trap (${me.trapsLeft})`, () => tap.current.setTrap())}
       </>}
 

@@ -259,6 +259,9 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const shieldMat = mat(0x5ae6ff, { fog: false });
   const sticksPool = pool(4, () => new THREE.Mesh(stickGeo, stickMat));
   const shieldsPool = pool(4, () => new THREE.Mesh(shieldGeo, shieldMat));
+  const flashGeo = own(new THREE.RingGeometry(0.5, 0.9, 24).rotateX(-Math.PI / 2));
+  const flashMat = mat(0xfff088, { transparent: true, opacity: 0.85, fog: false, side: THREE.DoubleSide });
+  const flashesPool = pool(8, () => new THREE.Mesh(flashGeo, flashMat));
 
   type Avatar = { rig: Rig; key: string; to: THREE.Vector3; yaw: number; tag: THREE.Sprite; bubble?: THREE.Sprite; until: number };
   const avatars = new Map<string, Avatar>();
@@ -465,6 +468,10 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       bellMeshes[i].rotation.z = b[2] ? Math.sin(now / 70) * 0.22 : 0;
     });
     traps(v.traps, 0.06);
+    flashesPool(v.flashes ?? [], 0.35, (o, i) => {
+      const age = (v.flashes?.[i]?.[2] ?? 0);
+      o.scale.setScalar(1 + age * 4.2);
+    });
     const pulseScale = 1 + Math.sin(now / 110) * 0.25;
     noises(v.noises, 2.2, o => { o.scale.setScalar(pulseScale); });
     const captured = !hunter || spectating ? v.players.filter(p => p.status === 'captured' && p.pos).map(p => [p.pos![0], p.pos![1]]) : [];

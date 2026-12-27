@@ -154,6 +154,11 @@ console.log('maps: passed');
   put(s, g.map.bells[0]); press(g, s);
   assert.ok(g.bellRing > 0, 'bell rings');
   assert.ok(g.noises.some(n => Math.hypot(n.x - g.map.bells[0].x, n.z - g.map.bells[0].z) < 0.5), 'bell creates distraction noise');
+  // Pop Flash Flare to blind/stun nearby hunter
+  put(h, { x: 1, z: 0 }); put(s, { x: 3, z: 0 });
+  g.action(s.id, 'flare');
+  assert.equal(s.flares, 0, 'flare consumed');
+  assert.ok(h.rooted >= 2 && g.flashes.length === 1, 'flare stuns nearby hunter and spawns flash ring');
   // Complete remaining keys, gens, fuse box, totem, evidence -> 100% -> escape outside west yard
   for (const k of g.keys.slice(1, 3)) { put(s, k); run(g, 0.1); }
   for (const gen of generators) { put(s, gen); press(g, s, CFG.repair + 0.5); }

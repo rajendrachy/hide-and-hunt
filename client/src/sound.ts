@@ -11,12 +11,13 @@ function tone(freq: number, dur: number, vol: number, type: OscillatorType = 'si
   g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.05);
 }
-export function cue(kind: 'jump' | 'ability' | 'trap', enabled: boolean) {
+export function cue(kind: 'jump' | 'ability' | 'trap' | 'flare', enabled: boolean) {
   if (!enabled) return;
   unlock();
   if (kind === 'jump') tone(190, 0.12, 0.14, 'sine', 0, 320);
   if (kind === 'ability') [440, 660].forEach((f, i) => tone(f, 0.16, 0.18, 'triangle', i * 0.06));
   if (kind === 'trap') tone(180, 0.09, 0.18, 'square', 0, 95);
+  if (kind === 'flare') [880, 1480, 1980].forEach((f, i) => tone(f, 0.25, 0.22, 'triangle', i * 0.04, f * 0.6));
 }
 
 export function createSound(on: () => boolean) {
@@ -38,6 +39,7 @@ export function createSound(on: () => boolean) {
     if (v.frenzy && !p.frenzy) [0, 0.3, 0.6].forEach(d => tone(220, 0.25, 0.3, 'square', d, 330));
     if (v.open && !p.open) [392, 523, 659].forEach((f, i) => tone(f, 0.5, 0.2, 'triangle', i * 0.15));
     if (v.bellRing && !p.bellRing) [988, 1318, 1568].forEach((f, i) => tone(f, 0.45, 0.24, 'sine', i * 0.06, f * 0.98));
+    if (v.flashes?.length > (p.flashes?.length ?? 0)) [1046, 1568].forEach((f, i) => tone(f, 0.35, 0.22, 'sine', i * 0.05, 420));
     if (v.noises.length > p.noises.length) tone(520, 0.12, 0.15, 'triangle');
   };
 }

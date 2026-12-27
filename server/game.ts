@@ -10,7 +10,7 @@ export type Player = Move & {
   role: 'survivor' | 'hunter'; status: Status; yaw: number; stamina: number; tired: boolean;
   input: Input; usePressed: boolean; spot: number; captureLeft: number; captures: number;
   rescue: number; abilityLeft: number; cooldown: number; trapCd: number; attackCd: number;
-  rooted: number; invuln: number; item: '' | 'stick' | 'shield'; prompt: string; progress: number; rescued: number; repaired: number; caught: number; hunter: string; vote: MapId; rematch: boolean;
+  rooted: number; invuln: number; item: '' | 'stick' | 'shield'; flares: number; prompt: string; progress: number; rescued: number; repaired: number; caught: number; hunter: string; vote: MapId; rematch: boolean;
 };
 export type Say = { id: string; line: LineId };
 export type Noise = { x: number; z: number; t: number };
@@ -50,6 +50,7 @@ export class Game {
   items: (Pt & { kind: 'stick' | 'shield'; taken: boolean })[] = [];
   bellCds: number[] = [0, 0, 0];
   bellRing = 0;
+  flashes: { x: number; z: number; t: number }[] = [];
   map: MapDef = MAPS.mansion;
   gens: number[] = [0, 0, 0];
   fuse = 0;
@@ -78,7 +79,7 @@ export class Game {
       id, name: String(name || 'Player').slice(0, 14), char: CHARS.some(c => c.id === char) ? String(char) : 'runner',
       ready: false, connected: true, mic: false, role: 'survivor', status: 'active', x: 0, z: 0, y: 0, vy: 0, yaw: 0,
       stamina: 100, tired: false, input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0,
-      rescue: 0, abilityLeft: 0, cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', prompt: '', progress: 0,
+      rescue: 0, abilityLeft: 0, cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, prompt: '', progress: 0,
       rescued: 0, repaired: 0, caught: 0, hunter: 'warden', vote: 'mansion', rematch: false,
     };
     this.players.set(id, p);
@@ -120,6 +121,16 @@ export class Game {
       this.traps.push({ x: p.x, z: p.z, owner: id });
       p.trapCd = 8;
     }
+    if (kind === 'flare' && p.role === 'survivor' && p.flares > 0 && p.rooted <= 0) {
+      p.flares--;
+      this.flashes.push({ x: p.x, z: p.z, t: 1.5 });
+      for (const h of this.list) {
+        if (h.role === 'hunter' && dist(h, p) < 6 && clearLine(h, p, this.map.walls)) {
+          h.rooted = Math.max(h.rooted, 2.5);
+          h.attackCd = Math.max(h.attackCd, 3);
+        }
+      }
+    }
   }
 
   canStart() {
@@ -142,7 +153,7 @@ export class Game {
       Object.assign(human, {
         role: 'survivor', status: 'active', x: hs.x, z: hs.z, y: 0, vy: 0, stamina: 100, tired: false,
         input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0, rescue: 0, abilityLeft: 0,
-        cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
+        cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
       });
       const hDef = HUNTERS[Math.floor(random() * HUNTERS.length)];
       const ai = this.add('ai-hunter', `${hDef.name} (AI)`, 'runner');
@@ -161,7 +172,7 @@ export class Game {
         Object.assign(p, {
           role: hunter ? 'hunter' : 'survivor', status: 'active', x: s.x, z: s.z, y: 0, vy: 0, stamina: 100, tired: false,
           input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0, rescue: 0, abilityLeft: 0,
-          cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
+          cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
         });
       });
     }
@@ -171,6 +182,7 @@ export class Game {
     this.items = this.map.itemSpawns.map((it, idx) => ({ ...it, kind: idx % 2 === 0 ? 'stick' : 'shield', taken: false }));
     this.bellCds = this.map.bells.map(() => 0);
     this.bellRing = 0;
+    this.flashes = [];
     this.gens = this.map.generators.map(() => 0);
     this.fuse = 0;
     this.totem = 0;
@@ -213,6 +225,7 @@ export class Game {
     const pulse = this.noiseClock <= 0;
     if (pulse) this.noiseClock = 0.6;
     this.noises = this.noises.filter(n => (n.t -= dt) > 0);
+    this.flashes = this.flashes.filter(f => (f.t -= dt) > 0);
     this.bellRing = Math.max(0, this.bellRing - dt);
     this.bellCds = this.bellCds.map(c => Math.max(0, c - dt));
 
@@ -514,7 +527,7 @@ export class Game {
         attackCd: me.attackCd > 0, prompt: me.prompt, progress: me.progress, cooldown: Math.ceil(me.cooldown), ability: me.abilityLeft > 0, abilityLeft: Math.ceil(me.abilityLeft),
         trapCd: Math.ceil(me.trapCd), trapsLeft: hunter ? Math.max(0, CFG.maxTraps - this.traps.filter(t => t.owner === id).length) : 0,
         rooted: me.rooted > 0, invuln: me.invuln > 0, haste: me.role === 'survivor' && me.invuln > CFG.rescueInvuln - 1.5,
-        item: me.item, captureLeft: Math.ceil(me.captureLeft), rematch: me.rematch, advice,
+        item: me.item, flares: me.flares, captureLeft: Math.ceil(me.captureLeft), rematch: me.rematch, advice,
         lives: Math.max(0, 3 - me.captures), solo: this.list.some(p => p.ai),
         reward: this.phase === 'results' ? this.reward(me) : 0,
       },
@@ -529,6 +542,7 @@ export class Game {
       keys: hunter ? [] : this.keys.filter(k => !k.taken).map(k => [k.x, k.z]),
       items: hunter ? [] : this.items.filter(it => !it.taken).map(it => [it.x, it.z, it.kind === 'stick' ? 0 : 1]),
       bells: this.map.bells.map((b, i) => [b.x, b.z, (this.bellCds[i] ?? 0) > 0 ? 1 : 0]),
+      flashes: this.flashes.map(f => [f.x, f.z, +(1.5 - f.t).toFixed(2)]),
       traps: this.traps.filter(t => hunter || spectator || dist(t, me) < 3).map(t => [t.x, t.z]),
       noises: hunter ? [
         ...this.noises.map(n => [n.x, n.z]),

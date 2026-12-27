@@ -472,12 +472,14 @@ export default function App() {
     const connected = view.players.filter(p => !p.ai && p.connected);
     const rematches = connected.filter(p => p.rematch).length;
     const won = (view.me.role === 'hunter') === (view.winner === 'hunters');
+    const scoreOf = (p: typeof view.players[number]) => p.caught * 2 + p.repaired + p.rescued + (p.status === 'escaped' ? 2 : 0);
+    const mvp = [...view.players].sort((a, b) => scoreOf(b) - scoreOf(a))[0];
     screen = (
       <main className="shell results">
         <section className="panel-card">
           <span className={`tag ${won ? 'win' : 'lose'}`}>{won ? 'VICTORY' : 'DEFEAT'}</span>
           <h1 className="title">{view.winner === 'hunters' ? 'The Hunt Is Over' : 'Survivors Escaped'}</h1>
-          <p className="sub">+{view.me.reward} XP · +{Math.floor(view.me.reward / 5)} coins earned</p>
+          <p className="sub">+{view.me.reward} XP · +{Math.floor(view.me.reward / 5)} coins earned{mvp ? ` · 🏆 MVP: ${mvp.name}` : ''}</p>
 
           <ul className="roster">
             {view.players.map(p => (
