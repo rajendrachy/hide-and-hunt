@@ -41,7 +41,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const prevState = useRef<{ keys: number; gens: number; fuse: boolean; totem: boolean; evidence: boolean; open: boolean; lives: number; pct: number; item: string } | null>(null);
   const lastSpokenMilestone = useRef(0);
   const lastPrompt = useRef({ text: '', at: 0 });
-  const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 10);
+  const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 25);
   const [tip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
   useEffect(() => {
@@ -373,7 +373,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       <div className="centre">
         {toast && <p className="toast">{toast}</p>}
         {me.advice && <p className="advice-alert">⚠ Hunter near! {adviceArrow}{me.advice}</p>}
-        {view.phase === 'prep' && <p className="banner">{hunter ? 'Wait 15s for survivors to plan outside' : 'Plan together outside! Enter & complete all 5 missions'}</p>}
+        {view.phase === 'prep' && <p className="banner">{hunter ? 'Wait 30s for survivors to plan outside' : 'Plan together outside! Enter & complete all 5 missions'}</p>}
         {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}
         {me.rooted && <p className="banner alert">Caught in a bear trap!</p>}
         {me.ability && <span className="badge">{ability} active · {me.abilityLeft}s</span>}
