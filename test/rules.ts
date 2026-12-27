@@ -10,6 +10,7 @@ const put = (p: Player, at: { x: number; z: number }) => Object.assign(p, { x: a
 const press = (g: Game, p: Player, hold = 0.1) => { g.setInput(p.id, { use: true }); run(g, hold); g.setInput(p.id, { use: false }); run(g, 0.05); };
 function match(n: number) {
   const g = new Game();
+  g.catchRoll = () => 0; // deterministic catches for rule tests unless overridden
   for (let i = 0; i < n; i++) g.add('p' + i, 'P' + i, 'runner');
   g.start(() => 0.5); g.map = MAPS.mansion; run(g, CFG.prep + 0.2);
   assert.equal(g.phase, 'playing');
@@ -115,9 +116,25 @@ for (const id of MAP_IDS) {
   assert.equal(g.map.id, id);
 }
 console.log('maps: passed');
+// 40% hunter catching capacity & survivor higher running capacity
+{
+  assert.ok(CFG.sprint > CFG.hunterSprint, 'survivor sprints faster than hunter');
+  const { g, hunters: [h], survivors: [s] } = match(2);
+  put(h, { x: 0, z: 0 }); put(s, { x: 1, z: 0 });
+  g.catchRoll = () => 0.41; // >= 0.4 -> miss / survivor slips away
+  press(g, h);
+  assert.equal(s.status, 'active', '60% slip-away keeps survivor active');
+  assert.ok(s.invuln > 0, 'slip-away grants brief protection');
+  run(g, 2.2);
+  g.catchRoll = () => 0.39; // < 0.4 -> 40% catch succeeds
+  put(h, { x: 0, z: 0 }); put(s, { x: 1, z: 0 });
+  press(g, h);
+  assert.equal(s.status, 'captured', '40% catch succeeds when roll < 0.4');
+}
 // solo mode: 1 human survivor vs AI hunter
 {
   const g = new Game();
+  g.catchRoll = () => 0;
   const solo = g.add('solo', 'Solo', 'runner');
   assert.ok(g.canStart(), '1 player can start solo vs AI');
   assert.ok(g.start(() => 0.5));

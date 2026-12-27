@@ -59,6 +59,7 @@ export class Game {
   blackout = 0;
   private nextBlackout = 60;
   private brains = new Map<string, AiBrain>();
+  catchRoll: () => number = Math.random;
   get frenzy() { return this.phase === 'playing' && this.time <= CFG.frenzy; }
 
   private near(a: Pt, b: Pt, r: number) { return dist(a, b) < r && clearLine(a, b, this.map.walls); }
@@ -239,13 +240,15 @@ export class Game {
       const moving = !frozen && Math.hypot(p.input.mx, p.input.mz) > 0.1;
       const adrenaline = p.char === 'runner' && !hunter && p.abilityLeft > 0;
       const sprinting = moving && p.input.sprint && (adrenaline || !p.tired);
-      if (sprinting && !adrenaline) p.stamina -= 22 * dt; else if (!sprinting) p.stamina += 14 * dt;
+      const drain = hunter ? 24 : 15;
+      const regen = hunter ? 12 : 18;
+      if (sprinting && !adrenaline) p.stamina -= drain * dt; else if (!sprinting) p.stamina += regen * dt;
       p.stamina = Math.max(0, Math.min(100, p.stamina));
       if (p.stamina === 0) p.tired = true;
       if (p.stamina > 30) p.tired = false;
       const rescueHaste = !hunter && p.invuln > CFG.rescueInvuln - 1.5 ? CFG.rescueHaste : 0;
       const walkSpd = p.ai ? 3.3 : hunter ? CFG.hunterWalk : CFG.walk;
-      const sprintSpd = p.ai ? 5.4 : hunter ? CFG.hunterSprint : CFG.sprint;
+      const sprintSpd = p.ai ? 5.1 : hunter ? CFG.hunterSprint : CFG.sprint;
       const speed = frozen ? 0 : sprinting
         ? sprintSpd + (adrenaline ? 1 : 0) + rescueHaste
         : walkSpd + rescueHaste;
@@ -304,14 +307,28 @@ export class Game {
     const target = this.list.find(o => o.role === 'survivor' && o.status === 'active' && o.invuln <= 0 && this.near(o, p, 1.6));
     const shielded = !target && this.list.some(o => o.role === 'survivor' && o.status === 'active' && o.invuln > 0 && this.near(o, p, 1.6));
     const spot = this.map.hideSpots.findIndex(s => this.near(s, p, 1.5));
-    p.prompt = target ? 'Catch' : shielded ? 'Target protected' : spot >= 0 ? 'Search hiding place' : '';
+    p.prompt = target ? 'Catch (40%)' : shielded ? 'Target protected' : spot >= 0 ? 'Search hiding place' : '';
     if (!pressed || p.attackCd > 0) return;
-    if (target) { this.capture(p, target); p.attackCd = 2; }
-    else if (spot >= 0) {
+    if (target) {
+      p.attackCd = 2;
+      if (this.catchRoll() < CFG.catchChance) {
+        this.capture(p, target);
+      } else {
+        target.invuln = 1.2;
+      }
+    } else if (spot >= 0) {
       p.attackCd = 1.5;
       this.say(p, 'search');
       const found = this.list.find(o => o.status === 'hidden' && o.spot === spot);
-      if (found) this.capture(p, found);
+      if (found) {
+        if (this.catchRoll() < CFG.catchChance) {
+          this.capture(p, found);
+        } else {
+          found.status = 'active';
+          found.spot = -1;
+          found.invuln = 1.2;
+        }
+      }
     }
   }
 

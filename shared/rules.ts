@@ -3,10 +3,10 @@ import { MapDef, exitDoor, BOUNDS } from './map';
 export const R = 0.4;
 export const CFG = {
   prep: 15, match: 360, results: 20, capture: 45, rescue: 4, repair: 14,
-  keysNeeded: 3, walk: 3.6, sprint: 5.8, hunterWalk: 4.1, hunterSprint: 5.9,
+  keysNeeded: 3, walk: 3.8, sprint: 6.4, hunterWalk: 3.9, hunterSprint: 5.5,
   maxPlayers: 10, reconnect: 40, maxTraps: 3,
   blackout: 8, frenzy: 60, frenzyBoost: 0.6,
-  rescueInvuln: 3, rescueHaste: 0.8,
+  rescueInvuln: 3, rescueHaste: 0.8, catchChance: 0.4,
 };
 export { CHARS } from './chars';
 export type Move = { x: number; z: number; y: number; vy: number };
