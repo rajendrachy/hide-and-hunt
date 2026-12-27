@@ -326,7 +326,7 @@ export default function App() {
           </button>
 
           <div className="split-actions">
-            <button disabled={busy} onClick={() => connect('create')}>Create Private Room</button>
+            <button disabled={busy} onClick={() => connect('create')}>Create Room (Admin)</button>
             <div className="row">
               <input placeholder="CODE" maxLength={5} value={code} onChange={e => setCode(e.target.value.toUpperCase())} />
               <button disabled={busy || code.length !== 5} onClick={() => connect('join')}>Join</button>
@@ -406,9 +406,9 @@ export default function App() {
         <section className="panel-card">
           <div className="room-hero">
             <div>
-              <span className="tag">PRIVATE / MATCH LOBBY</span>
+              <span className="tag">{isHost ? 'YOU ARE ROOM ADMIN' : 'ROOM LOBBY'}</span>
               <h1 className="code">{room.roomId}</h1>
-              <p className="sub">{view.players.length}/10 players · {solo ? 'Solo vs AI Hunter (or wait for friends)' : view.players.length >= 6 ? '2 Hunters' : '1 Hunter'}</p>
+              <p className="sub">{view.players.length}/10 players · {solo ? 'Solo vs AI Hunter (or wait for friends)' : `${view.players.length >= 6 ? '2 Hunters' : '1 Hunter'} · Random roles on start`}</p>
             </div>
             <button className="primary" onClick={invite}>Invite Friends</button>
           </div>
@@ -421,9 +421,14 @@ export default function App() {
               return (
                 <li key={p.id}>
                   <span className="roster-name"><i style={{ background: hex(ch.color) }} />{p.name} <small>({ch.name})</small>{p.mic && <span title="Mic on"> 🎙️</span>}</span>
-                  <em className={!p.connected ? 'warn' : p.id === view.host ? 'host' : p.ready ? 'ready' : ''}>
-                    {!p.connected ? 'reconnecting' : p.id === view.host ? 'HOST' : p.ready ? 'READY' : 'NOT READY'}
-                  </em>
+                  <span className="roster-actions">
+                    <em className={!p.connected ? 'warn' : p.id === view.host ? 'host' : p.ready ? 'ready' : ''}>
+                      {!p.connected ? 'reconnecting' : p.id === view.host ? 'ADMIN' : p.ready ? 'READY' : 'NOT READY'}
+                    </em>
+                    {isHost && p.id !== view.me.id && (
+                      <button className="kick-btn" title="Remove player" onClick={() => room.send('kick', p.id)}>Kick</button>
+                    )}
+                  </span>
                 </li>
               );
             })}

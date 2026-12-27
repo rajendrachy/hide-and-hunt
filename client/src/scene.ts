@@ -210,8 +210,26 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const rescueMat = mat(0xff3848, { depthTest: false, fog: false, transparent: true, opacity: 0.38 });
   const rescueBeacons = pool(9, () => { const m = new THREE.Mesh(rescueGeo, rescueMat); m.renderOrder = 1; return m; });
 
-  type Avatar = { rig: Rig; key: string; to: THREE.Vector3; yaw: number; bubble?: THREE.Sprite; until: number };
+  type Avatar = { rig: Rig; key: string; to: THREE.Vector3; yaw: number; tag: THREE.Sprite; bubble?: THREE.Sprite; until: number };
   const avatars = new Map<string, Avatar>();
+  const makeRoleTag = (name: string, role: 'survivor' | 'hunter') => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+    const g = c.getContext('2d')!;
+    const isH = role === 'hunter';
+    g.fillStyle = isH ? 'rgba(52, 10, 18, 0.86)' : 'rgba(15, 22, 34, 0.84)';
+    g.beginPath(); g.roundRect(16, 10, 480, 108, 28); g.fill();
+    g.strokeStyle = isH ? '#ff4d5a' : '#7ddf8a'; g.lineWidth = 5; g.stroke();
+    g.fillStyle = isH ? '#ff6b76' : '#7ddf8a';
+    g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(isH ? 'HUNTER' : 'SURVIVOR', 256, 42, 450);
+    g.fillStyle = '#f4efe6';
+    g.font = 'bold 32px sans-serif';
+    g.fillText(name, 256, 86, 450);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: true, fog: true }));
+    sprite.scale.set(1.8, 0.45, 1); sprite.renderOrder = 2;
+    return sprite;
+  };
   const makeBubble = (text: string) => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 96;
     const g = c.getContext('2d')!;
@@ -225,7 +243,12 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     if (!a.bubble) return;
     scene.remove(a.bubble); a.bubble.material.map?.dispose(); a.bubble.material.dispose(); a.bubble = undefined;
   };
-  const removeAvatar = (id: string) => { const a = avatars.get(id)!; dropBubble(a); scene.remove(a.rig.root); avatars.delete(id); };
+  const removeAvatar = (id: string) => {
+    const a = avatars.get(id)!;
+    dropBubble(a);
+    scene.remove(a.tag); a.tag.material.map?.dispose(); a.tag.material.dispose();
+    scene.remove(a.rig.root); avatars.delete(id);
+  };
 
   function syncAvatars(v: View, dt: number, self: { x: number; z: number; y: number; yaw: number; speed: number } | null) {
     const seen = new Set<string>();
@@ -235,13 +258,14 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       if (!pos || p.status === 'hidden') continue;
       seen.add(p.id);
       const [x, z, y, yaw] = pos;
-      const key = p.role + (p.role === 'hunter' ? p.hunter : p.char);
+      const key = p.role + (p.role === 'hunter' ? p.hunter : p.char) + p.name;
       let a = avatars.get(p.id);
       if (a && a.key !== key) { removeAvatar(p.id); a = undefined; }
       if (!a) {
         const rig = buildCharacter(p.role, p.role === 'hunter' ? p.hunter : p.char);
+        const tag = add(makeRoleTag(p.name, p.role));
         add(rig.root); rig.root.position.set(x, y, z); rig.root.rotation.y = yaw;
-        avatars.set(p.id, a = { rig, key, to: new THREE.Vector3(), yaw, until: 0 });
+        avatars.set(p.id, a = { rig, key, to: new THREE.Vector3(), yaw, tag, until: 0 });
       }
       a.to.set(x, y, z); a.yaw = yaw;
       const root = a.rig.root, k = mine ? 1 : Math.min(1, dt * 12);
@@ -250,9 +274,12 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       root.rotation.y += Math.atan2(Math.sin(a.yaw - root.rotation.y), Math.cos(a.yaw - root.rotation.y)) * Math.min(1, dt * 12);
       const speed = mine ? self!.speed : Math.hypot(root.position.x - before.x, root.position.z - before.z) / Math.max(dt, 0.001);
       animate(a.rig, dt, speed, { down: p.status === 'captured', hit: p.hit, hunter: p.role === 'hunter' });
+      const headH = p.status === 'captured' ? 1.55 : p.role === 'hunter' ? 2.45 : 2.15;
+      a.tag.position.set(root.position.x, root.position.y + headH, root.position.z);
+      a.tag.visible = !mine;
       if (a.bubble) {
         if (performance.now() > a.until) dropBubble(a);
-        else a.bubble.position.set(root.position.x, root.position.y + 2.35, root.position.z);
+        else a.bubble.position.set(root.position.x, root.position.y + headH + 0.42, root.position.z);
       }
     }
     for (const id of [...avatars.keys()]) if (!seen.has(id)) removeAvatar(id);

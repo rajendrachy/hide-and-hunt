@@ -29,6 +29,12 @@ export class HideRoom extends Room {
       const others = this.game.list.filter(p => !p.ai && p.id !== this.host);
       if (c.sessionId === this.host && this.game.canStart() && others.every(p => p.ready)) { this.game.start(); this.lock(); }
     });
+    this.onMessage('kick', (c, targetId) => {
+      if (c.sessionId !== this.host || this.game.phase !== 'lobby' || typeof targetId !== 'string' || targetId === this.host) return;
+      const target = this.clients.find(cl => cl.sessionId === targetId);
+      target?.leave(4000);
+      this.game.remove(targetId);
+    });
     this.onMessage('hunter', (c, v) => this.game.setHunter(c.sessionId, v));
     this.onMessage('vote', (c, v) => { if (this.game.phase === 'lobby') this.game.vote(c.sessionId, v); });
     this.onMessage('rematch', c => this.game.requestRematch(c.sessionId));

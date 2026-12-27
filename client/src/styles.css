@@ -119,6 +119,8 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .roster em.host{background:#f0b35a22;color:var(--amber)}
 .roster em.ready{background:#7ddf8a22;color:var(--mint)}
 .roster em.warn{background:#ff4d5a22;color:var(--blood)}
+.roster-actions{display:flex;align-items:center;gap:6px}
+.kick-btn{min-height:26px;padding:2px 9px;font-size:11px;border-radius:999px;border-color:#ff4d5a55;color:#ff8b94;background:#2a1219}
 .lobby-actions{margin-top:auto;display:flex;flex-direction:column;gap:8px}
 
 .tabs{display:flex;gap:6px}
