@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
-import { CHARS, HUNTERS } from '../../shared/chars';
+import { CHARS, HUNTERS, LANGS, Lang, charIntro } from '../../shared/chars';
 import { MAPS, MAP_IDS } from '../../shared/map';
 import Preview from './Preview';
 import MapArt from './MapArt';
@@ -140,14 +140,14 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
-  const say = (text: string, pitch: number, rate: number) => { if (settings.voice) speak(text, pitch, rate); };
+  const say = (text: string, pitch: number, rate: number, lang: Lang = settings.lang) => { if (settings.voice) speak(text, pitch, rate, lang); };
   const pickChar = (id: string) => {
     setChar(id); keep('hh-char', id); room?.send('char', id);
-    const c = CHARS.find(x => x.id === id)!; say(`I am ${c.name}. ${c.bio}`, c.pitch, c.rate);
+    const c = CHARS.find(x => x.id === id)!; say(charIntro('survivor', c.id, settings.lang), c.pitch, c.rate);
   };
   const pickHunter = (id: string) => {
     setHunterId(id); keep('hh-hunter', id); room?.send('hunter', id);
-    const h = HUNTERS.find(x => x.id === id)!; say(`I am ${h.name}.`, h.pitch, h.rate);
+    const h = HUNTERS.find(x => x.id === id)!; say(charIntro('hunter', h.id, settings.lang), h.pitch, h.rate);
   };
   const inMatch = view && (view.phase === 'prep' || view.phase === 'playing');
   const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
@@ -201,6 +201,16 @@ export default function App() {
       <label>Camera sensitivity<input type="range" min="0.4" max="2.5" step="0.1" value={settings.sens} onChange={e => setSettings({ ...settings, sens: +e.target.value })} /></label>
       <label>Joystick size<input type="range" min="90" max="180" step="5" value={settings.stick} onChange={e => setSettings({ ...settings, stick: +e.target.value })} /></label>
       <button onClick={() => setSettings({ ...settings, voice: !settings.voice })}>Character voices: {settings.voice ? 'On' : 'Off'}</button>
+      <label>Voice language
+        <select value={settings.lang} onChange={e => {
+          const lang = e.target.value as Lang;
+          setSettings({ ...settings, lang });
+          const who = tab === 'hunter' ? HUNTERS.find(h => h.id === hunter)! : CHARS.find(c => c.id === char)!;
+          if (settings.voice) speak(charIntro(tab, who.id, lang), who.pitch, who.rate, lang);
+        }}>
+          {LANGS.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}
+        </select>
+      </label>
       <button onClick={() => setSettings({ ...settings, sound: !settings.sound })}>Sound effects: {settings.sound ? 'On' : 'Off'}</button>
       {inMatch && <button onClick={() => { setEditing(true); setPanel(''); }}>Customize touch buttons</button>}
       <button onClick={() => setSettings({ ...settings, layout: defaultLayout() })}>Reset touch positions</button>

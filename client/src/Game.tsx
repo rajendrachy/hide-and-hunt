@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
-import { CHARS, HUNTERS, LINES, CHAT, TIPS, LineId } from '../../shared/chars';
+import { CHARS, HUNTERS, LINES_BY_LANG, CHAT, TIPS, LineId } from '../../shared/chars';
 import { MAPS, exitDoor } from '../../shared/map';
 import MapArt from './MapArt';
 import { speak } from './voice';
@@ -62,10 +62,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       const p = viewRef.current?.players.find(x => x.id === id);
       if (!p) return;
       const who = p.role === 'hunter' ? HUNTERS.find(h => h.id === p.hunter)! : CHARS.find(c => c.id === p.char)!;
-      setCaption(`${p.role === 'hunter' ? who.name : p.name}: ${LINES[line]}`);
+      const lang = set.current.lang;
+      const text = LINES_BY_LANG[lang][line];
+      setCaption(`${p.role === 'hunter' ? who.name : p.name}: ${text}`);
       clearTimeout(timer); timer = window.setTimeout(() => setCaption(''), 3000);
-      scene.current?.bubble(id, line);
-      if (set.current.voice) speak(LINES[line], who.pitch, who.rate);
+      scene.current?.bubble(id, line, lang);
+      if (set.current.voice) speak(text, who.pitch, who.rate, lang);
     });
     return () => { off(); clearTimeout(timer); window.speechSynthesis?.cancel(); };
   }, [room]);
@@ -295,7 +297,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       {!hunter && !spectator && me.status === 'active' && (
         <details className="chat">
           <summary>Talk</summary>
-          {CHAT.map(l => <button key={l} onClick={e => { room.send('chat', l); e.currentTarget.closest('details')!.open = false; e.currentTarget.blur(); }}>{LINES[l]}</button>)}
+          {CHAT.map(l => <button key={l} onClick={e => { room.send('chat', l); e.currentTarget.closest('details')!.open = false; e.currentTarget.blur(); }}>{LINES_BY_LANG[settings.lang][l]}</button>)}
         </details>
       )}
 

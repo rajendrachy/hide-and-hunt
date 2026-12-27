@@ -12,6 +12,12 @@ export const HUNTERS: Hunter[] = [
   { id: 'scarecrow', name: 'The Scarecrow', ability: 'Sense', info: 'Reveal active survivors for 3s', bio: 'Stitched sackcloth that walks at night.', pitch: 0.6, rate: 0.7, coat: 0x4d3a22, face: 0xb59a66, eyes: 0xffa020 },
   { id: 'hollow', name: 'The Hollow', ability: 'Sense', info: 'Reveal active survivors for 3s', bio: 'A horned shadow with no face.', pitch: 0.1, rate: 0.75, coat: 0x16121f, face: 0x07060a, eyes: 0x66e0ff },
 ];
+export type Lang = 'en' | 'hi' | 'ne';
+export const LANGS: { id: Lang; label: string; locale: string }[] = [
+  { id: 'en', label: 'English', locale: 'en-US' },
+  { id: 'hi', label: 'हिन्दी (Hindi)', locale: 'hi-IN' },
+  { id: 'ne', label: 'नेपाली (Nepali)', locale: 'ne-NP' },
+];
 export const LINES = {
   hello: 'Stay together.', go: 'Run! Hide, now!', help: 'Help me! Please!', key: 'I found a key!', gen: 'Generator is running!',
   rescue: 'I have got you. Get up!', thanks: 'Thank you!', trap: 'Ah! My leg! It is a trap!', open: 'The exit is open! Go!', escape: 'I made it out!',
@@ -19,6 +25,82 @@ export const LINES = {
   hunt: 'I can hear you breathing.', caught: 'There you are.', search: 'Come out, little one.',
 };
 export type LineId = keyof typeof LINES;
+export const LINES_BY_LANG: Record<Lang, Record<LineId, string>> = {
+  en: LINES,
+  hi: {
+    hello: 'सब साथ रहो।',
+    go: 'भागो! जल्दी छिप जाओ!',
+    help: 'बचाओ! कृपया मेरी मदद करो!',
+    key: 'मुझे एक चाबी मिल गई!',
+    gen: 'जनरेटर चालू हो गया!',
+    rescue: 'मैंने तुम्हें बचा लिया। उठो!',
+    thanks: 'धन्यवाद!',
+    trap: 'आह! मेरा पैर! यह जाल है!',
+    open: 'बाहर निकलने का दरवाज़ा खुल गया! भागो!',
+    escape: 'मैं बाहर निकल गया!',
+    here: 'इधर आओ!',
+    danger: 'शिकारी बहुत पास है!',
+    hide: 'जल्दी छिप जाओ!',
+    hunt: 'मैं तुम्हारी साँसें सुन सकता हूँ।',
+    caught: 'मिल गए तुम।',
+    search: 'बाहर निकलो, कहाँ छिपे हो?',
+  },
+  ne: {
+    hello: 'सबै सँगै बसौँ।',
+    go: 'भाग! छिटो लुक!',
+    help: 'बचाऊ! कृपया मलाई मद्दत गर!',
+    key: 'मैले एउटा साँचो भेट्टाएँ!',
+    gen: 'जेनेरेटर चालू भयो!',
+    rescue: 'मैले तिमीलाई बचाएँ। उठ!',
+    thanks: 'धन्यवाद!',
+    trap: 'आया! मेरो खुट्टा! पासो रहेछ!',
+    open: 'बाहिर निस्कने ढोका खुल्यो! भाग!',
+    escape: 'म बाहिर निस्किएँ!',
+    here: 'यता आऊ!',
+    danger: 'शिकारी नजिकै छ!',
+    hide: 'छिटो लुक!',
+    hunt: 'म तिम्रो सास सुन्न सक्छु।',
+    caught: 'यहाँ रहेछौ नि।',
+    search: 'बाहिर आऊ, कता लुक्यौ?',
+  },
+};
+export const charIntro = (role: 'survivor' | 'hunter', id: string, lang: Lang): string => {
+  const c = CHARS.find(x => x.id === id);
+  const h = HUNTERS.find(x => x.id === id);
+  if (role === 'hunter' && h) {
+    if (lang === 'hi') {
+      const names: Record<string, string> = { warden: 'मैं द वॉर्डन हूँ।', scarecrow: 'मैं द स्केयरक्रो हूँ।', hollow: 'मैं द हॉलो हूँ।' };
+      return names[h.id] ?? `मैं ${h.name} हूँ।`;
+    }
+    if (lang === 'ne') {
+      const names: Record<string, string> = { warden: 'म द वार्डन हुँ।', scarecrow: 'म द स्केयरक्रो हुँ।', hollow: 'म द हलो हुँ।' };
+      return names[h.id] ?? `म ${h.name} हुँ।`;
+    }
+    return `I am ${h.name}.`;
+  }
+  if (c) {
+    if (lang === 'hi') {
+      const bios: Record<string, string> = {
+        runner: 'मैं मीरा हूँ। मुझे हर शॉर्टकट पता है।',
+        mechanic: 'मैं देव हूँ। मैं कुछ भी ठीक कर सकता हूँ।',
+        medic: 'मैं सना हूँ। मैं किसी दोस्त को अकेला नहीं छोड़ती।',
+        ghost: 'मैं किरण हूँ। मैं बिना आवाज़ के चलता हूँ।',
+      };
+      return bios[c.id] ?? `मैं ${c.name} हूँ।`;
+    }
+    if (lang === 'ne') {
+      const bios: Record<string, string> = {
+        runner: 'म मीरा हुँ। मलाई हरेक छोटो बाटो थाहा छ।',
+        mechanic: 'म देव हुँ। म जे पनि मर्मत गर्न सक्छु।',
+        medic: 'म सना हुँ। म साथीलाई कहिल्यै एक्लै छोड्दिनँ।',
+        ghost: 'म किरण हुँ। म आवाज नगरी हिँड्छु।',
+      };
+      return bios[c.id] ?? `म ${c.name} हुँ।`;
+    }
+    return `I am ${c.name}. ${c.bio}`;
+  }
+  return '';
+};
 export const CHAT: LineId[] = ['here', 'danger', 'hide', 'hello'];
 export const TIPS = [
   'Sprinting makes noise. Walk when the hunter is near.', 'A heartbeat means danger.', 'Stand still and hold Use to repair or rescue.',

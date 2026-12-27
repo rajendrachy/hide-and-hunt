@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAPS, exitDoor, Box, MapDef } from '../../shared/map';
-import { LINES, LineId } from '../../shared/chars';
+import { LINES_BY_LANG, LineId, Lang } from '../../shared/chars';
 import { buildCharacter, animate, disposeCharacters, Rig } from './characters';
 import { step, CFG } from '../../shared/rules';
 import type { View } from '../../server/game';
@@ -402,10 +402,10 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
 
   return {
     jump: () => { if (canJump && me.y === 0) me.vy = 5; },
-    bubble: (id: string, line: LineId) => {
+    bubble: (id: string, line: LineId, lang: Lang = 'en') => {
       const a = avatars.get(id);
       if (!a) return;
-      dropBubble(a); a.bubble = makeBubble(LINES[line]); a.until = performance.now() + 2600; add(a.bubble);
+      dropBubble(a); a.bubble = makeBubble(LINES_BY_LANG[lang][line]); a.until = performance.now() + 2600; add(a.bubble);
     },
     dispose() {
       cancelAnimationFrame(raf); observer.disconnect();
