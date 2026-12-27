@@ -11,13 +11,14 @@ function tone(freq: number, dur: number, vol: number, type: OscillatorType = 'si
   g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.05);
 }
-export function cue(kind: 'jump' | 'ability' | 'trap' | 'flare', enabled: boolean) {
+export function cue(kind: 'jump' | 'ability' | 'trap' | 'flare' | 'safe', enabled: boolean) {
   if (!enabled) return;
   unlock();
   if (kind === 'jump') tone(190, 0.12, 0.14, 'sine', 0, 320);
   if (kind === 'ability') [440, 660].forEach((f, i) => tone(f, 0.16, 0.18, 'triangle', i * 0.06));
   if (kind === 'trap') tone(180, 0.09, 0.18, 'square', 0, 95);
   if (kind === 'flare') [880, 1480, 1980].forEach((f, i) => tone(f, 0.25, 0.22, 'triangle', i * 0.04, f * 0.6));
+  if (kind === 'safe') [523, 659, 784].forEach((f, i) => tone(f, 0.28, 0.18, 'sine', i * 0.09));
 }
 
 export function createSound(on: () => boolean) {

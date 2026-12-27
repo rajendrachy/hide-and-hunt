@@ -153,6 +153,12 @@ export const promptLine = (prompt: string, lang: Lang): string => {
   return (lang === 'hi' ? hi[prompt] : ne[prompt]) ?? prompt;
 };
 
+export const safeToLeaveLine = (lang: Lang): string => {
+  if (lang === 'hi') return 'शिकारी दूर चला गया है, अब बाहर निकल जाओ!';
+  if (lang === 'ne') return 'शिकारी टाढा गयो, अब बाहिर निस्क!';
+  return 'The hunter is far away now! Come out!';
+};
+
 export const CHAT: LineId[] = ['here', 'danger', 'hide', 'hello'];
 export const TIPS = [
   'Sprinting makes noise. Walk when the hunter is near.', 'A heartbeat means danger.', 'Stand still and hold Use to repair or rescue.',

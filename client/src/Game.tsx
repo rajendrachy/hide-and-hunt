@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
-import { CHARS, HUNTERS, LINES_BY_LANG, CHAT, TIPS, LineId, charRoleTask, progressLine, promptLine } from '../../shared/chars';
+import { CHARS, HUNTERS, LINES_BY_LANG, CHAT, TIPS, LineId, charRoleTask, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
 import { MAPS, exitDoor } from '../../shared/map';
 import MapArt from './MapArt';
 import { speak } from './voice';
@@ -41,12 +41,32 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const prevState = useRef<{ keys: number; gens: number; fuse: boolean; totem: boolean; evidence: boolean; open: boolean; lives: number; pct: number; item: string } | null>(null);
   const lastSpokenMilestone = useRef(0);
   const lastPrompt = useRef({ text: '', at: 0 });
+  const hideDanger = useRef({ wasNear: false, notified: false });
   const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 25);
   const [tip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
   useEffect(() => {
     if (view.phase === 'prep') lastSpokenMilestone.current = 0;
   }, [view.phase]);
+  useEffect(() => {
+    if (me.status !== 'hidden') {
+      hideDanger.current = { wasNear: false, notified: false };
+      return;
+    }
+    if (view.danger > 0) {
+      hideDanger.current = { wasNear: true, notified: false };
+      return;
+    }
+    if (hideDanger.current.wasNear && !hideDanger.current.notified) {
+      hideDanger.current.notified = true;
+      cue('safe', set.current.sound);
+      const line = safeToLeaveLine(set.current.lang);
+      setToast(line);
+      if (set.current.voice) speak(line, 1.08, 1.02, set.current.lang);
+      const t = setTimeout(() => setToast(''), 3400);
+      return () => clearTimeout(t);
+    }
+  }, [me.status, view.danger]);
   useEffect(() => {
     const p = me.prompt;
     if (!p) { lastPrompt.current.text = ''; return; }
