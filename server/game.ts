@@ -6,7 +6,7 @@ import { createBrain, stepAiHunter, AiBrain } from './ai';
 
 export type Status = 'active' | 'hidden' | 'captured' | 'out' | 'escaped';
 export type Player = Move & {
-  id: string; name: string; char: string; ready: boolean; connected: boolean; ai?: boolean;
+  id: string; name: string; char: string; ready: boolean; connected: boolean; ai?: boolean; mic: boolean;
   role: 'survivor' | 'hunter'; status: Status; yaw: number; stamina: number; tired: boolean;
   input: Input; usePressed: boolean; spot: number; captureLeft: number; captures: number;
   rescue: number; abilityLeft: number; cooldown: number; trapCd: number; attackCd: number;
@@ -69,7 +69,7 @@ export class Game {
   add(id: string, name: unknown, char: unknown) {
     const p: Player = {
       id, name: String(name || 'Player').slice(0, 14), char: CHARS.some(c => c.id === char) ? String(char) : 'runner',
-      ready: false, connected: true, role: 'survivor', status: 'active', x: 0, z: 0, y: 0, vy: 0, yaw: 0,
+      ready: false, connected: true, mic: false, role: 'survivor', status: 'active', x: 0, z: 0, y: 0, vy: 0, yaw: 0,
       stamina: 100, tired: false, input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0,
       rescue: 0, abilityLeft: 0, cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, prompt: '', progress: 0,
       rescued: 0, repaired: 0, caught: 0, hunter: 'warden', vote: 'mansion', rematch: false,
@@ -399,7 +399,7 @@ export class Game {
       players: this.list.map(p => {
         const unseen = hunter && p.status === 'hidden';
         return {
-          id: p.id, name: p.name, char: p.char, hunter: p.hunter, vote: p.vote, role: p.role, ai: !!p.ai, status: unseen ? 'active' : p.status, ready: p.ready, connected: p.connected, rematch: p.rematch,
+          id: p.id, name: p.name, char: p.char, hunter: p.hunter, vote: p.vote, role: p.role, ai: !!p.ai, mic: p.mic, status: unseen ? 'active' : p.status, ready: p.ready, connected: p.connected, rematch: p.rematch,
           pos: playing && p.id !== id && !unseen && p.status !== 'out' && p.status !== 'escaped' ? [+p.x.toFixed(2), +p.z.toFixed(2), +p.y.toFixed(2), +p.yaw.toFixed(2)] : null,
           rescued: p.rescued, repaired: p.repaired, caught: p.caught, hit: p.attackCd > 1,
         };

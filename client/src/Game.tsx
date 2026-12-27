@@ -9,7 +9,7 @@ import { createScene, Controls } from './scene';
 import { createSound, cue } from './sound';
 import type { BtnId, Settings } from './settings';
 
-type Props = { room: Room; view: View; viewRef: { current: View | null }; settings: Settings; setSettings: (s: Settings) => void; editing: boolean; doneEditing: () => void; onPause: () => void };
+type Props = { room: Room; view: View; viewRef: { current: View | null }; settings: Settings; setSettings: (s: Settings) => void; editing: boolean; doneEditing: () => void; onPause: () => void; micOn: boolean; toggleMic: () => void };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const useOrientation = () => {
   const get = () => (innerWidth > innerHeight ? 'landscape' : 'portrait') as 'landscape' | 'portrait';
@@ -18,7 +18,7 @@ const useOrientation = () => {
   return o;
 };
 
-export default function GameScreen({ room, view, viewRef, settings, setSettings, editing, doneEditing, onPause }: Props) {
+export default function GameScreen({ room, view, viewRef, settings, setSettings, editing, doneEditing, onPause, micOn, toggleMic }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const ctl = useRef<Controls>({ jx: 0, jy: 0, sprint: false, use: false, yaw: 0, pitch: 0, turn: 0 });
@@ -253,7 +253,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           <span>{view.players.filter(p => p.role === 'survivor' && !['out', 'escaped'].includes(p.status)).length} alive</span>
           {desktop && !locked && !editing && <><span className="sep" /><span className="look-tip">Click view to aim</span></>}
         </div>
-        <button className="small menu-btn" onClick={openPause}>Menu</button>
+        <div className="hud-right">
+          <button className={`small mic-btn ${micOn ? 'on' : ''}`} onClick={e => { e.currentTarget.blur(); toggleMic(); }}>
+            {micOn ? '🎙️ Mic' : '🔇 Mic'}
+          </button>
+          <button className="small menu-btn" onClick={openPause}>Menu</button>
+        </div>
       </header>
 
       <aside className="hud-left">
@@ -279,7 +284,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <ul className="team">
           {view.players.filter(p => p.role === 'survivor').map(p => (
             <li key={p.id} className={p.status}>
-              <span className="pdot" />{p.name}
+              <span className="pdot" />{p.name}{p.mic ? ' 🎙️' : ''}
               {p.status !== 'active' && <em>{p.status}</em>}
             </li>
           ))}

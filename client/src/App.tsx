@@ -10,6 +10,7 @@ import type { Profile } from '../../server/db';
 import GameScreen from './Game';
 import { client, uid, remember, remembered, profileUrl } from './net';
 import { load, save, defaultLayout, Settings, Quality } from './settings';
+import { VoiceChat } from './rtc';
 
 type Snapshot = View & { host: string };
 const stored = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
@@ -35,6 +36,8 @@ export default function App() {
   const leaving = useRef(false);
   const [hunter, setHunterId] = useState(() => stored('hh-hunter', 'warden'));
   const [tab, setTab] = useState<'survivor' | 'hunter'>('survivor');
+  const [micOn, setMicOn] = useState(false);
+  const rtc = useRef<VoiceChat | null>(null);
 
   useEffect(() => { const c = new URLSearchParams(location.search).get('room'); if (c) setCode(c.toUpperCase().slice(0, 5)); }, []);
   useEffect(() => {
@@ -44,9 +47,16 @@ export default function App() {
   }, []);
   useEffect(() => { if (!room) fetch(profileUrl).then(r => r.json()).then(setXp).catch(() => {}); }, [room]);
   useEffect(() => { if (view?.phase && view.phase !== 'results') setError(''); }, [view?.phase]);
+  useEffect(() => {
+    if (!view || !rtc.current) return;
+    rtc.current.syncPeers(view.players.filter(p => !p.ai && p.connected).map(p => p.id));
+  }, [view]);
 
   function attach(r: Room) {
     leaving.current = false;
+    rtc.current?.dispose();
+    rtc.current = new VoiceChat(r, msg => setError(msg));
+    setMicOn(false);
     remember(r); setRoom(r); setError(''); setLost(false); setPanel('');
     r.onMessage('say', () => {});
     r.onMessage('s', (v: Snapshot) => { viewRef.current = v; setView(v); remember(r); });
@@ -64,8 +74,13 @@ export default function App() {
     });
   }
   function reset(message = '') {
+    rtc.current?.dispose(); rtc.current = null; setMicOn(false);
     remember(null); setRoom(null); setView(null); viewRef.current = null; setLost(false); setPanel(''); setEditing(false); setError(message);
   }
+  const toggleMic = async () => {
+    if (!rtc.current) return;
+    setMicOn(await rtc.current.setMic(!micOn));
+  };
   const leave = () => { leaving.current = true; room?.leave(true); reset(); };
 
   useEffect(() => {
@@ -286,7 +301,7 @@ export default function App() {
               const ch = CHARS.find(c => c.id === p.char)!;
               return (
                 <li key={p.id}>
-                  <span className="roster-name"><i style={{ background: hex(ch.color) }} />{p.name} <small>({ch.name})</small></span>
+                  <span className="roster-name"><i style={{ background: hex(ch.color) }} />{p.name} <small>({ch.name})</small>{p.mic && <span title="Mic on"> 🎙️</span>}</span>
                   <em className={!p.connected ? 'warn' : p.id === view.host ? 'host' : p.ready ? 'ready' : ''}>
                     {!p.connected ? 'reconnecting' : p.id === view.host ? 'HOST' : p.ready ? 'READY' : 'NOT READY'}
                   </em>
@@ -304,9 +319,10 @@ export default function App() {
                   {mine.ready ? 'Cancel Ready' : 'Ready Up'}
                 </button>}
             <div className="split-actions">
+              <button className={`mic-btn ${micOn ? 'on' : ''}`} onClick={toggleMic}>{micOn ? '🎙️ Mic: ON' : '🔇 Mic: OFF'}</button>
               <button onClick={() => setPanel('settings')}>Settings</button>
-              <button className="danger-btn" onClick={leave}>Leave Room</button>
             </div>
+            <button className="danger-btn" onClick={leave}>Leave Room</button>
           </div>
         </section>
 
@@ -363,7 +379,7 @@ export default function App() {
     );
   } else {
     screen = <GameScreen room={room} view={view} viewRef={viewRef} settings={settings} setSettings={setSettings}
-      editing={editing} doneEditing={() => setEditing(false)} onPause={() => setPanel('settings')} />;
+      editing={editing} doneEditing={() => setEditing(false)} onPause={() => setPanel('settings')} micOn={micOn} toggleMic={toggleMic} />;
   }
 
   return <>

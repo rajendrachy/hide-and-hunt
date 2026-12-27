@@ -30,6 +30,10 @@ try {
   await stranger.leave();
 
   others.forEach(r => r.send('ready', true)); await wait(300);
+  host.send('mic', true); await wait(300);
+  assert.equal(views.get(others[0]).players.find((p: any) => p.id === host.sessionId).mic, true, 'mic on synced');
+  host.send('mic', false); await wait(300);
+  assert.equal(views.get(others[0]).players.find((p: any) => p.id === host.sessionId).mic, false, 'mic off synced');
   host.send('start'); await wait(400);
   assert.equal(views.get(host).phase, 'prep');
   assert.equal(views.get(host).players.length, 10);

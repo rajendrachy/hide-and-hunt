@@ -32,6 +32,15 @@ export class HideRoom extends Room {
     this.onMessage('hunter', (c, v) => this.game.setHunter(c.sessionId, v));
     this.onMessage('vote', (c, v) => { if (this.game.phase === 'lobby') this.game.vote(c.sessionId, v); });
     this.onMessage('rematch', c => this.game.requestRematch(c.sessionId));
+    this.onMessage('mic', (c, on) => {
+      const p = this.game.players.get(c.sessionId);
+      if (p) p.mic = !!on;
+    });
+    this.onMessage('rtc', (c, m) => {
+      if (!m || typeof m.to !== 'string') return;
+      const target = this.clients.find(cl => cl.sessionId === m.to);
+      if (target) target.send('rtc', { from: c.sessionId, sdp: m.sdp, ice: m.ice });
+    });
     this.onMessage('chat', (c, v) => {
       const p = this.game.players.get(c.sessionId);
       if (!p || !CHAT.includes(v as LineId) || p.status !== 'active' || p.role !== 'survivor' || Date.now() - (this.chatAt.get(p.id) ?? 0) < 3000) return;
@@ -89,6 +98,7 @@ export class HideRoom extends Room {
     const p = this.game.players.get(client.sessionId);
     if (!p) return;
     p.connected = false;
+    p.mic = false;
     p.input = { ...p.input, mx: 0, mz: 0, use: false, sprint: false };
     if (this.host === p.id) this.host = this.game.list.find(o => !o.ai && o.connected)?.id ?? this.host;
     try {
