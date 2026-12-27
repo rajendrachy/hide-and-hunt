@@ -19,6 +19,23 @@ try {
     server.once('error', rej);
     server.stdout!.on('data', d => String(d).includes('HIDE') && r(0));
   });
+  // Auth API: register, duplicate reject, wrong pass reject, login, me
+  const base = `http://localhost:${port}`;
+  const reg = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'Hero_1', password: 'secret' }) });
+  assert.equal(reg.status, 200);
+  const regData = await reg.json() as any;
+  assert.equal(regData.username, 'Hero_1');
+  assert.ok(regData.token && regData.uid);
+  const dup = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'hero_1', password: 'secret' }) });
+  assert.equal(dup.status, 409);
+  const bad = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'Hero_1', password: 'wrong' }) });
+  assert.equal(bad.status, 401);
+  const ok = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'hero_1', password: 'secret' }) });
+  assert.equal(ok.status, 200);
+  const me = await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${regData.token}` } });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json() as any).uid, regData.uid);
+
   const client = new Client(`ws://localhost:${port}`);
   const host = watch(await client.create('hide', { private: true, name: 'Host' }));
   assert.match(host.roomId, /^[A-Z2-9]{5}$/);

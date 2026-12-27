@@ -8,7 +8,7 @@ import MapArt from './MapArt';
 import { speak } from './voice';
 import type { Profile } from '../../server/db';
 import GameScreen from './Game';
-import { client, uid, remember, remembered, profileUrl } from './net';
+import { client, uid, remember, remembered, profileUrlFor, apiBase, loadAuth, saveAuth, AuthUser } from './net';
 import { load, save, defaultLayout, Settings, Quality } from './settings';
 import { VoiceChat } from './rtc';
 
@@ -38,6 +38,12 @@ export default function App() {
   const [tab, setTab] = useState<'survivor' | 'hunter'>('survivor');
   const [micOn, setMicOn] = useState(false);
   const rtc = useRef<VoiceChat | null>(null);
+  const [auth, setAuth] = useState<AuthUser | null>(loadAuth);
+  const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
+  const [authUser, setAuthUser] = useState('');
+  const [authPass, setAuthPass] = useState('');
+  const [authErr, setAuthErr] = useState('');
+  const activeUid = auth?.uid ?? uid;
 
   useEffect(() => { const c = new URLSearchParams(location.search).get('room'); if (c) setCode(c.toUpperCase().slice(0, 5)); }, []);
   useEffect(() => {
@@ -45,7 +51,7 @@ export default function App() {
     addEventListener('beforeinstallprompt', f);
     return () => removeEventListener('beforeinstallprompt', f);
   }, []);
-  useEffect(() => { if (!room) fetch(profileUrl).then(r => r.json()).then(setXp).catch(() => {}); }, [room]);
+  useEffect(() => { if (!room && auth) fetch(profileUrlFor(activeUid)).then(r => r.json()).then(setXp).catch(() => {}); }, [room, auth, activeUid]);
   useEffect(() => { if (view?.phase && view.phase !== 'results') setError(''); }, [view?.phase]);
   useEffect(() => {
     if (!view || !rtc.current) return;
@@ -90,10 +96,37 @@ export default function App() {
     client.reconnect(token).then(attach).catch(() => remember(null)).finally(() => setBusy(false));
   }, []);
 
+  async function submitAuth(e?: React.FormEvent) {
+    e?.preventDefault();
+    setBusy(true); setAuthErr('');
+    try {
+      const res = await fetch(`${apiBase}/api/auth/${authMode}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: authUser, password: authPass }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setAuthErr(data.error || 'Authentication failed.'); return; }
+      const user: AuthUser = { username: data.username, uid: data.uid, token: data.token };
+      saveAuth(user); setAuth(user);
+      setName(user.username); keep('hh-name', user.username);
+      setAuthPass('');
+    } catch {
+      setAuthErr('Could not reach the server.');
+    } finally { setBusy(false); }
+  }
+  const playAsGuest = () => {
+    const g: AuthUser = { username: name.trim() || 'Guest', uid, token: '', guest: true };
+    saveAuth(g); setAuth(g); setAuthErr('');
+  };
+  const logout = () => {
+    saveAuth(null); setAuth(null); setPanel(''); setXp(null);
+  };
+
   async function connect(kind: 'quick' | 'create' | 'join') {
     setBusy(true); setError('');
     keep('hh-name', name);
-    const opts = { name: name.trim() || 'Player', char, hunter, uid };
+    const opts = { name: name.trim() || auth?.username || 'Player', char, hunter, uid: activeUid };
     try {
       attach(kind === 'quick' ? await client.joinOrCreate('hide', opts)
         : kind === 'create' ? await client.create('hide', { ...opts, private: true })
@@ -182,7 +215,59 @@ export default function App() {
   };
 
   let screen;
-  if (!room || !view) {
+  if ((!room || !view) && !auth) {
+    screen = (
+      <main className="shell">
+        <section className="panel-card">
+          <div className="hero-head">
+            <span className="tag">3D MULTIPLAYER HORROR</span>
+            <h1 className="title">HIDE <span>&amp;</span> HUNT</h1>
+            <p className="sub">Create an account to save your XP, coins &amp; match history</p>
+          </div>
+
+          <div className="tabs">
+            <button className={authMode === 'register' ? 'on' : ''} onClick={() => { setAuthMode('register'); setAuthErr(''); }}>Create Account</button>
+            <button className={authMode === 'login' ? 'on' : ''} onClick={() => { setAuthMode('login'); setAuthErr(''); }}>Sign In</button>
+          </div>
+
+          <form className="field-group" onSubmit={submitAuth} style={{ gap: 10 }}>
+            <div className="field-group">
+              <label className="field-label">Username (3–14 letters, numbers, _)</label>
+              <input placeholder="Choose username" maxLength={14} value={authUser} onChange={e => setAuthUser(e.target.value)} required />
+            </div>
+            <div className="field-group">
+              <label className="field-label">Password (4+ characters)</label>
+              <input type="password" placeholder="Enter password" value={authPass} onChange={e => setAuthPass(e.target.value)} required />
+            </div>
+            {authErr && <p className="error">{authErr}</p>}
+            <button className="primary big-cta" type="submit" disabled={busy}>
+              {busy ? 'Please wait…' : authMode === 'register' ? 'Create Account & Enter' : 'Sign In & Enter'}
+            </button>
+          </form>
+
+          <button className="ghost-btn" disabled={busy} onClick={playAsGuest}>Continue as Guest</button>
+        </section>
+
+        <section className="stage-card">
+          <div className="stage-top">
+            <div className="tabs compact">
+              <button className={tab === 'survivor' ? 'on' : ''} onClick={() => setTab('survivor')}>Survivor · {myChar.name}</button>
+              <button className={tab === 'hunter' ? 'on' : ''} onClick={() => setTab('hunter')}>Hunter · {myHunter.name}</button>
+            </div>
+            <span className="hint-pill">Drag to rotate 3D</span>
+          </div>
+          {!panel && (
+            <div className="stage-view">
+              <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter }]} height={330} />
+            </div>
+          )}
+          <div className="stage-bio">
+            <p>{tab === 'survivor' ? `${myChar.name} (${myChar.role}) — ${myChar.info}` : `${myHunter.name} — ${myHunter.bio}`}</p>
+          </div>
+        </section>
+      </main>
+    );
+  } else if (!room || !view) {
     screen = (
       <main className="shell">
         <section className="panel-card">
@@ -194,7 +279,7 @@ export default function App() {
 
           <div className="profile-strip">
             <div>
-              <strong>Level {level}</strong>
+              <strong>{auth?.guest ? 'Guest' : `@${auth?.username}`} · Level {level}</strong>
               <span>{xpVal % 200}/200 XP · {xp?.coins ?? 0} coins</span>
             </div>
             <div className="xpbar"><i style={{ width: `${levelPct}%` }} /></div>
@@ -390,10 +475,11 @@ export default function App() {
       <p>Click <b>Create Private Room</b>, then share the <b>Invite</b> link or 5-letter room code with your friends.</p>
       <button className="primary" onClick={() => { setPanel(''); connect('create'); }}>Create Private Room</button>
       <button onClick={() => setPanel('')}>Close</button></div></div>}
-    {panel === 'profile' && <div className="modal"><div><h2>{name || 'Player'}</h2>
+    {panel === 'profile' && <div className="modal"><div><h2>{auth?.guest ? (name || 'Guest') : `@${auth?.username}`}</h2>
       <p>Level {level} · {xpVal} XP · {xp?.coins ?? 0} coins<br />{xp?.wins ?? 0} wins in {xp?.matches ?? 0} matches ({xp?.matches ? Math.round(((xp?.wins ?? 0) / xp.matches) * 100) : 0}%)</p>
       <div className="xpbar"><i style={{ width: `${levelPct}%` }} /></div>
       <ul className="roster">{xp?.history?.map(h => <li key={h.at}><span>{h.role} · {h.won ? 'won' : 'lost'}</span><em>+{h.xp} XP</em></li>)}</ul>
+      <button className="danger-btn" onClick={logout}>{auth?.guest ? 'Create Account / Sign In' : 'Log Out'}</button>
       <button className="primary" onClick={() => setPanel('')}>Close</button></div></div>}
     {panel === 'help' && <div className="modal"><div><h2>How to Play</h2>
       <p><b>Survivors:</b> Find 3 keys and repair 3 generators (hold Use while standing still), then escape through the east door. Rescue captured teammates before the timer runs out—a 3rd capture is final.</p>
