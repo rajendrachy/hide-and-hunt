@@ -14,7 +14,9 @@ Phones on the same Wi-Fi can open `http://<computer-ip>:2567`, but installing to
 3. Open the https address on Android Chrome, then menu > Add to Home screen.
 
 Check the host's current free-plan limits. Run a single server instance: rooms live in memory.
-The Render blueprint creates only the web service. Add a persistent PostgreSQL database in Render and set the web service's `DATABASE_URL` environment variable to its connection string; otherwise accounts, login tokens, XP, friend relationships, and chat messages are stored only in process memory and disappear when Render restarts or sleeps. A browser may then keep an old login token and show “Unauthorized account”; sign in again or continue as a guest. Accounts already lost from memory cannot be recovered.
+The Render blueprint creates only the web service. To keep accounts and login tokens, set `MONGODB_URI` to your MongoDB Atlas connection string in the Render service's Environment settings; `MONGODB_DB_NAME` defaults to `hide_and_hunt`. Never commit the connection string. Alternatively, set `DATABASE_URL` to PostgreSQL, which persists accounts, progression, friends, and chat. If neither variable is set, account records are temporary and disappear when the server restarts or sleeps. With MongoDB only, XP, cosmetics, friends, and chat remain temporary unless PostgreSQL is also configured.
+
+The login token is saved in this device's browser storage and does not expire automatically. Clearing the app's storage or uninstalling it removes that saved login; users can sign in again with the same account instead of creating another one. Accounts that were already lost from temporary server memory cannot be recovered.
 
 ## How to play
 - 2 to 10 players. One hunter, two when there are 6 or more.

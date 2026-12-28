@@ -1,6 +1,7 @@
-/** Guest & account progression. Uses PostgreSQL when DATABASE_URL is set, otherwise memory. */
+/** Account and progression storage, using PostgreSQL or MongoDB with memory fallbacks. */
 import crypto from 'node:crypto';
 import pg from 'pg';
+import { MongoClient, type Collection, type Document } from 'mongodb';
 import { COSMETICS, createCosmeticProfile, normalizeCosmeticProfile } from '../shared/cosmetics';
 import type { CosmeticSlot } from '../shared/cosmetics';
 
@@ -18,6 +19,9 @@ type MemoryMessage = FriendMessage & { toUid: string };
 const empty = (): Profile => ({ xp: 0, coins: 0, matches: 0, wins: 0, history: [], cosmetics: createCosmeticProfile() });
 const url = process.env.DATABASE_URL;
 const pool = url ? new pg.Pool({ connectionString: url, max: 5 }) : null;
+const mongoUri = process.env.MONGODB_URI;
+const mongoClient = mongoUri ? new MongoClient(mongoUri) : null;
+let mongoAccounts: Collection<Account & Document> | null = null;
 const mem = new Map<string, Profile>();
 const memAccounts = new Map<string, Account>();
 const memRequests = new Map<string, MemoryRequest>();
@@ -26,8 +30,10 @@ const memMessages: MemoryMessage[] = [];
 const memPresence = new Map<string, number>();
 const FRIEND_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PRESENCE_TTL_MS = 45_000;
-if (!url && process.env.NODE_ENV === 'production')
-  console.warn('DATABASE_URL is unset; accounts and progression are temporary and will be lost when this server restarts.');
+if (!url && process.env.NODE_ENV === 'production') {
+  if (mongoUri) console.warn('DATABASE_URL is unset; progression and social data are temporary. Account records use MongoDB.');
+  else console.warn('DATABASE_URL and MONGODB_URI are unset; accounts and progression are temporary and will be lost when this server restarts.');
+}
 
 const hashPass = (password: string, salt = crypto.randomBytes(16).toString('hex')) => {
   const derived = crypto.scryptSync(password, salt, 32).toString('hex');
@@ -45,6 +51,13 @@ const verifyPass = (password: string, stored: string) => {
 const newId = () => crypto.randomBytes(16).toString('hex');
 
 export async function initDb() {
+  if (!pool && mongoClient) {
+    await mongoClient.connect();
+    mongoAccounts = mongoClient.db(process.env.MONGODB_DB_NAME).collection<Account & Document>('accounts');
+    await mongoAccounts.createIndex({ username: 1 }, { unique: true });
+    await mongoAccounts.createIndex({ uid: 1 }, { unique: true });
+    await mongoAccounts.createIndex({ token: 1 }, { unique: true });
+  }
   await pool?.query('CREATE TABLE IF NOT EXISTS players (id text PRIMARY KEY, xp int NOT NULL DEFAULT 0, matches int NOT NULL DEFAULT 0, wins int NOT NULL DEFAULT 0)');
   await pool?.query("ALTER TABLE players ADD COLUMN IF NOT EXISTS coins int NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS history jsonb NOT NULL DEFAULT '[]', ADD COLUMN IF NOT EXISTS cosmetics jsonb NOT NULL DEFAULT '{}'");
   await pool?.query('CREATE TABLE IF NOT EXISTS accounts (username text PRIMARY KEY, display_name text NOT NULL, pass_hash text NOT NULL, uid text NOT NULL, token text NOT NULL)');
@@ -167,6 +180,17 @@ export async function registerAccount(rawUser: string, password: string): Promis
   const token = newId();
   const friendCode = newFriendCode();
 
+  if (!pool && mongoAccounts) {
+    try {
+      await mongoAccounts.insertOne({ username, displayName, passHash, uid, token, friendCode });
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 11000)
+        return { error: 'Username already taken.', status: 409 };
+      throw error;
+    }
+    return { username: displayName, uid, token, friendCode };
+  }
+
   if (!pool) {
     if (memAccounts.has(username)) return { error: 'Username already taken.', status: 409 };
     memAccounts.set(username, { username, displayName, passHash, uid, token, friendCode });
@@ -192,7 +216,9 @@ export async function loginAccount(rawUser: string, password: string): Promise<{
   if (!username || !password) return { error: 'Enter username and password.', status: 400 };
 
   let acc: Account | undefined;
-  if (!pool) {
+  if (!pool && mongoAccounts) {
+    acc = (await mongoAccounts.findOne({ username })) ?? undefined;
+  } else if (!pool) {
     acc = memAccounts.get(username);
   } else {
     const r = await pool.query('SELECT username, display_name, pass_hash, uid, token, friend_code FROM accounts WHERE username=$1', [username]);
@@ -205,6 +231,10 @@ export async function loginAccount(rawUser: string, password: string): Promise<{
 
 export async function getAccountByToken(token: string): Promise<{ username: string; uid: string; friendCode: string } | null> {
   if (!token) return null;
+  if (!pool && mongoAccounts) {
+    const acc = await mongoAccounts.findOne({ token });
+    return acc ? { username: acc.displayName, uid: acc.uid, friendCode: acc.friendCode } : null;
+  }
   if (!pool) {
     for (const acc of memAccounts.values()) if (acc.token === token) return { username: acc.displayName, uid: acc.uid, friendCode: acc.friendCode };
     return null;
@@ -214,6 +244,7 @@ export async function getAccountByToken(token: string): Promise<{ username: stri
 }
 
 export async function getAccountByUid(uid: string): Promise<boolean> {
+  if (!pool && mongoAccounts) return await mongoAccounts.countDocuments({ uid }) > 0;
   if (!pool) return [...memAccounts.values()].some(acc => acc.uid === uid);
   const r = await pool.query('SELECT 1 FROM accounts WHERE uid=$1', [uid]);
   return r.rows.length > 0;

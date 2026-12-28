@@ -58,8 +58,8 @@ export default function App() {
   const [micOn, setMicOn] = useState(false);
   const rtc = useRef<VoiceChat | null>(null);
   const [auth, setAuth] = useState<AuthUser | null>(loadAuth);
-  const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
-  const [authUser, setAuthUser] = useState('');
+  const [authMode, setAuthMode] = useState<'register' | 'login'>('login');
+  const [authUser, setAuthUser] = useState(() => stored('hh-name', ''));
   const [authPass, setAuthPass] = useState('');
   const [authErr, setAuthErr] = useState('');
   const [social, setSocial] = useState<SocialSnapshot | null>(null);
@@ -532,8 +532,8 @@ export default function App() {
 
           <form className="field-group" onSubmit={submitAuth} style={{ gap: 10 }}>
             <div className="field-group">
-              <label className="field-label">Username (3–14 letters, numbers, _)</label>
-              <input placeholder="Choose username" maxLength={14} value={authUser} onChange={e => setAuthUser(e.target.value)} required />
+              <label className="field-label">{authMode === 'register' ? 'Username (3–14 letters, numbers, _)' : 'Username'}</label>
+              <input placeholder={authMode === 'register' ? 'Choose username' : 'Enter username'} maxLength={14} value={authUser} onChange={e => setAuthUser(e.target.value)} required />
             </div>
             <div className="field-group">
               <label className="field-label">Password (4+ characters)</label>
