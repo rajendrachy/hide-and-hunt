@@ -6,7 +6,7 @@ import { MAPS, exitDoor } from '../../shared/map';
 import MapArt from './MapArt';
 import { speak } from './voice';
 import { createScene, Controls } from './scene';
-import { createSound, cue } from './sound';
+import { createSound, cue, unlock } from './sound';
 import type { BtnId, Settings } from './settings';
 
 type Props = { room: Room; view: View; viewRef: { current: View | null }; settings: Settings; setSettings: (s: Settings) => void; editing: boolean; doneEditing: () => void; onPause: () => void; onExit: () => void; micOn: boolean; toggleMic: () => void };
@@ -31,7 +31,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const watchRef = useRef(0); watchRef.current = watch;
   const orient = useOrientation();
   const sound = useRef(createSound(() => set.current.sound));
-  useEffect(() => { sound.current(view); }, [view]);
+  useEffect(() => { sound.current(view); }, [view, settings.sound]);
+  useEffect(() => () => sound.current(null), []);
   const me = view.me;
   const hunter = me.role === 'hunter';
   const survival = view.mode === 'survival';
@@ -181,6 +182,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     const down = new Set<string>();
     const keys = (e: KeyboardEvent) => {
       const on = e.type === 'keydown';
+      if (on && set.current.sound) unlock();
       if (on && e.code === 'Space') e.preventDefault();
       on ? down.add(e.code) : down.delete(e.code);
       const c = ctl.current;
@@ -228,6 +230,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     ctl.current.jx = dx; ctl.current.jy = -dy; setKnob({ x: dx * r, y: dy * r });
   };
   const pDown = (e: React.PointerEvent) => {
+    if (set.current.sound) unlock();
     if (e.pointerType === 'mouse' && !editing) {
       if (document.pointerLockElement === canvas.current) {
         if (e.button === 0) tap.current.doKill();
@@ -264,7 +267,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     };
     return (
       <button key={id} className={`act ${id} ${extra}`} style={{ right: `${pos.r}%`, bottom: `${pos.b}%` }}
-        onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); if (!editing) press(); }}
+        onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); if (!editing) { if (set.current.sound) unlock(); press(); } }}
         onPointerMove={drag} onPointerUp={() => release?.()} onPointerCancel={() => release?.()}>{label}</button>
     );
   };
@@ -493,7 +496,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {me.prompt && (
           <button
             className={`hold-btn ${ctl.current.use ? 'holding' : ''}`}
-            onPointerDown={e => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); ctl.current.use = true; }}
+            onPointerDown={e => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); if (set.current.sound) unlock(); ctl.current.use = true; }}
             onPointerUp={e => { e.stopPropagation(); ctl.current.use = false; e.currentTarget.blur(); }}
             onPointerCancel={() => { ctl.current.use = false; }}
           >
