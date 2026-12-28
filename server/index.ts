@@ -5,7 +5,11 @@ import express from 'express';
 import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { HideRoom } from './room';
-import { initDb, getProfile, registerAccount, loginAccount, getAccountByToken, getAccountByUid, updateCosmetic } from './db';
+import {
+  initDb, getProfile, registerAccount, loginAccount, getAccountByToken, getAccountByUid, updateCosmetic,
+  touchPresence, getSocialSnapshot, sendFriendRequest, respondFriendRequest, removeFriend,
+  getFriendMessages, sendFriendMessage,
+} from './db';
 
 const app = express();
 app.use(express.json({ limit: '16kb' }));
@@ -35,6 +39,97 @@ app.post('/api/cosmetics', async (q, r) => {
     r.json(result.profile);
   } catch {
     r.status(500).json({ error: 'Could not update cosmetics.' });
+  }
+});
+async function socialAccount(q: express.Request, r: express.Response): Promise<string | null> {
+  const token = String(q.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  const account = token ? await getAccountByToken(token) : null;
+  if (!account) {
+    r.status(401).json({ error: 'Sign in to use friends and chat.' });
+    return null;
+  }
+  return account.uid;
+}
+app.get('/api/social', async (q, r) => {
+  try {
+    const uid = await socialAccount(q, r);
+    if (!uid) return;
+    r.json(await getSocialSnapshot(uid));
+  } catch (error) {
+    console.error('Could not load social data:', error);
+    r.status(500).json({ error: 'Could not load friends.' });
+  }
+});
+app.post('/api/social/presence', async (q, r) => {
+  try {
+    const uid = await socialAccount(q, r);
+    if (!uid) return;
+    await touchPresence(uid);
+    r.json({ ok: true });
+  } catch (error) {
+    console.error('Could not update social presence:', error);
+    r.status(500).json({ error: 'Could not update online status.' });
+  }
+});
+app.post('/api/social/requests', async (q, r) => {
+  try {
+    const uid = await socialAccount(q, r);
+    if (!uid) return;
+    const result = await sendFriendRequest(uid, typeof q.body?.friendCode === 'string' ? q.body.friendCode : '');
+    if ('error' in result) return r.status(result.status).json({ error: result.error });
+    r.status(201).json(result);
+  } catch (error) {
+    console.error('Could not send friend request:', error);
+    r.status(500).json({ error: 'Could not send friend request.' });
+  }
+});
+app.patch('/api/social/requests/:id', async (q, r) => {
+  try {
+    const uid = await socialAccount(q, r);
+    if (!uid) return;
+    if (typeof q.body?.accept !== 'boolean') return r.status(400).json({ error: 'Choose whether to accept the request.' });
+    const result = await respondFriendRequest(uid, String(q.params.id), q.body.accept);
+    if ('error' in result) return r.status(result.status).json({ error: result.error });
+    r.json(result);
+  } catch (error) {
+    console.error('Could not update friend request:', error);
+    r.status(500).json({ error: 'Could not update friend request.' });
+  }
+});
+app.delete('/api/social/friends/:uid', async (q, r) => {
+  try {
+    const uid = await socialAccount(q, r);
+    if (!uid) return;
+    const result = await removeFriend(uid, String(q.params.uid));
+    if ('error' in result) return r.status(result.status).json({ error: result.error });
+    r.json(result);
+  } catch (error) {
+    console.error('Could not remove friend:', error);
+    r.status(500).json({ error: 'Could not remove friend.' });
+  }
+});
+app.get('/api/social/friends/:uid/messages', async (q, r) => {
+  try {
+    const uid = await socialAccount(q, r);
+    if (!uid) return;
+    const result = await getFriendMessages(uid, String(q.params.uid));
+    if (!Array.isArray(result)) return r.status(result.status).json({ error: result.error });
+    r.json(result);
+  } catch (error) {
+    console.error('Could not load friend chat:', error);
+    r.status(500).json({ error: 'Could not load chat messages.' });
+  }
+});
+app.post('/api/social/friends/:uid/messages', async (q, r) => {
+  try {
+    const uid = await socialAccount(q, r);
+    if (!uid) return;
+    const result = await sendFriendMessage(uid, String(q.params.uid), typeof q.body?.text === 'string' ? q.body.text : '');
+    if ('error' in result) return r.status(result.status).json({ error: result.error });
+    r.status(201).json(result);
+  } catch (error) {
+    console.error('Could not send friend chat message:', error);
+    r.status(500).json({ error: 'Could not send chat message.' });
   }
 });
 app.post('/api/auth/register', async (q, r) => {

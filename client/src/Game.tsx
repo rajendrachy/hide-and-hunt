@@ -50,6 +50,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const [tip, setTip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
   const [voiceMode, setVoiceMode] = useState(set.current.voice);
   const [showMap, setShowMap] = useState(false);
+  const [survivalHudOpen, setSurvivalHudOpen] = useState(false);
+  const [campTab, setCampTab] = useState<'craft' | 'build'>('craft');
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
   useEffect(() => {
     if (view.phase === 'prep') lastSpokenMilestone.current = 0;
@@ -170,11 +172,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     room.send('action', 'jump');
     if (me.status === 'active' && !me.rooted && !(hunter && view.phase === 'prep')) {
       scene.current?.jump();
-      cue('jump', set.current.sound);
+      cue(survival ? 'survival-jump' : 'jump', set.current.sound);
     }
   };
   const useAbility = () => {
-    if (me.cooldown <= 0 && me.status === 'active' && !(hunter && view.phase === 'prep')) cue('ability', set.current.sound);
+    if (me.cooldown <= 0 && me.status === 'active' && !(hunter && view.phase === 'prep'))
+      cue(survival ? 'survival-ability' : 'ability', set.current.sound);
     room.send('action', 'ability');
   };
   const setTrap = () => {
@@ -285,8 +288,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       const p = { r: clamp(100 - e.clientX / innerWidth * 100, 6, 70), b: clamp(100 - e.clientY / innerHeight * 100, 6, 80) };
       setSettings({ ...set.current, layout: { ...set.current.layout, [orient]: { ...set.current.layout[orient], [id]: p } } });
     };
+    const accessibleLabel = id === 'ability' && abilityDetails
+      ? `${abilityDetails.ability}. ${abilityDetails.info}`
+      : label;
     return (
       <button key={id} className={`act ${id} ${extra}`} style={{ right: `${pos.r}%`, bottom: `${pos.b}%` }}
+        aria-label={accessibleLabel} title={accessibleLabel}
         onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); if (!editing) { if (set.current.sound) unlock(); press(); } }}
         onPointerMove={drag} onPointerUp={() => release?.()} onPointerCancel={() => release?.()}>{label}</button>
     );
@@ -294,11 +301,15 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
 
   const activeCharacter = view.players.find(p => p.id === me.id)?.char ?? '';
   const ability = hunter ? 'Find Players' : (survival ? SURVIVAL_CHARS : CHARS).find(c => c.id === activeCharacter)?.ability ?? 'Power';
+  const abilityDetails = survival ? SURVIVAL_CHARS.find(c => c.id === activeCharacter) : undefined;
+  const abilityShort = activeCharacter === 'forager' ? 'Harvest' : activeCharacter === 'tracker' ? 'Track' : activeCharacter === 'builder' ? 'Build' : activeCharacter === 'field_medic' ? 'Care' : ability;
+  const abilityButtonLabel = me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : survival ? abilityShort : ability;
   const builderBoost = survival && activeCharacter === 'builder' && me.ability;
   const clock = `${Math.floor(view.time / 60)}:${String(view.time % 60).padStart(2, '0')}`;
   const aliveWatch = view.players.filter(p => p.pos && p.status !== 'hidden');
   const watched = aliveWatch[watch % (aliveWatch.length || 1)];
   const desktop = typeof matchMedia !== 'undefined' && matchMedia('(pointer: fine)').matches && !('ontouchstart' in window);
+  const compactLayout = !desktop || innerWidth < 860;
   const showTouch = !desktop || editing;
 
   // Live mission suggestion & nearest objective compass
@@ -416,9 +427,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
 
       <header className="hud">
         <div className="hud-pill">
-          <strong className="clock">{view.phase === 'prep' ? `PREP ${view.time}s` : clock}</strong>
+          <strong className="clock">{view.phase === 'prep' ? `${survival ? 'CAMP' : 'PREP'} ${view.time}s` : clock}</strong>
           <span className="sep" />
-          {survival && mapDef.city && cityState ? (
+          {survival && mapDef.city && cityState && compactLayout ? (
+            <span>{currentDistrict} · ❤️ {me.health} · Hunger {me.hunger}%</span>
+          ) : survival && mapDef.city && cityState ? (
             <ul className="tasks city-tasks">
               <li>District <b>{currentDistrict}</b></li>
               <li>Monsoon <b>{cityState.rain ? `Rain · ${cityState.weatherSeconds}s` : `Clear · ${cityState.weatherSeconds}s`}</b></li>
@@ -440,7 +453,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             <span className="compass-target">{targetPt?.label || ''}</span>
             <span className="compass-distance">{compassDistance === null ? '' : `(${compassDistance}m)`}</span>
             <span className="compass-floor">F{1 + Math.round(me.y / 3.4)}</span>
-            {view.phase === 'prep' && <span className="compass-prep">PREP: {view.time}s</span>}
+            {view.phase === 'prep' &&             <span className="compass-prep">{survival ? 'CAMP' : 'PREP'}: {view.time}s</span>}
           </div>
         </div>
         <div className="hud-right">
@@ -463,7 +476,13 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         </section>
       )}
 
-      <aside className="hud-left">
+      <aside className={`hud-left ${survival && compactLayout ? `survival-mobile-hud${survivalHudOpen ? ' open' : ''}` : ''}`}>
+        {survival && compactLayout && (
+          <button className="survival-hud-toggle" aria-expanded={survivalHudOpen} onClick={() => setSurvivalHudOpen(open => !open)}>
+            {survivalHudOpen ? 'Close Survival Info' : `Status · Health ${me.health}% · Hunger ${me.hunger}%`}
+          </button>
+        )}
+        {(!survival || desktop || survivalHudOpen) && <>
         <div className="mission-card">
           <span className="m-tag">{survival ? mapDef.city ? `${currentDistrict.toUpperCase()} · KATHMANDU` : 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
           <strong>{mission}</strong>
@@ -474,6 +493,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           {compass && <span className="m-compass">{compass}</span>}
           {!survival && me.item && <span className="m-item">{me.item === 'stick' ? '🪵 Stick Ready (Blocks 1 hit)' : '🛡️ Shield Ready (Blocks 1 hit)'}</span>}
           {survival && <span className="m-item">Bag · {me.survivalInventory.wood} wood · {me.survivalInventory.stone} stone · {me.survivalInventory.berries} berries · {me.survivalInventory.meat} meat · {me.survivalInventory.hide} hide{me.spear ? ' · Spear' : me.hatchet ? ' · Hatchet' : ''}{mapDef.city ? ` · ${me.cityCoins} rupees` : ''}</span>}
+          {survival && abilityDetails && <span className="m-item">Ability · {abilityDetails.ability}: {abilityDetails.info}</span>}
           {!hunter && !survival && <span className="m-item">Workshop · {me.materials.scrap} scrap / {me.materials.cloth} cloth</span>}
           {survival && (
             <div className="food-actions">
@@ -482,6 +502,15 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             </div>
           )}
         </div>
+        {survival && compactLayout && mapDef.city && cityState && (
+          <ul className="tasks survival-city-details">
+            <li>Weather <b>{cityState.rain ? `Rain · ${cityState.weatherSeconds}s` : `Clear · ${cityState.weatherSeconds}s`}</b></li>
+            <li>Request <b>{cityState.questResource} · {cityState.questProgress}/3</b></li>
+            <li>Festival <b>{cityState.festivalComplete ? 'Complete' : `${cityState.festivalProgress}/6 · ${cityState.festivalSeconds}s`}</b></li>
+            <li>Reputation <b>{cityState.reputation}</b></li>
+            <li>Rupees <b>{me.cityCoins}</b></li>
+          </ul>
+        )}
         {survival ? (
           <ul className="tasks">
             <li>Tools <b>{me.hatchet ? 'Hatchet ' : ''}{me.spear ? 'Spear' : !me.hatchet ? 'None yet' : ''}</b></li>
@@ -514,6 +543,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             </li>
           ))}
         </ul>
+        </>}
       </aside>
 
       {caption && <p className="caption">{caption}</p>}
@@ -545,8 +575,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         )}
         {view.phase === 'prep' && (
           <>
-            <div className="prep-countdown" role="timer" aria-label={`Preparation ends in ${view.time} seconds`}>
-              <span>PREPARATION ENDS IN</span>
+            <div className="prep-countdown" role="timer" aria-label={`${survival ? 'Camp begins' : 'Preparation ends'} in ${view.time} seconds`}>
+              <span>{survival ? 'CAMP BEGINS IN' : 'PREPARATION ENDS IN'}</span>
               <strong>{view.time}</strong>
               <span>SECONDS</span>
             </div>
@@ -580,9 +610,15 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {me.progress > 0 && <div className="pbar"><i style={{ width: `${Math.round(me.progress * 100)}%` }} /></div>}
       </div>
 
-      {view.me.workshopOpen && (
-        <section className="workshop-panel" aria-label={survival ? 'Camp crafting bench' : 'Salvage workshop crafting'}>
-          {survival ? <>
+      {(view.me.workshopOpen || (survival && view.me.buildSite)) && (
+        <section className={`workshop-panel${survival && view.me.buildSite ? ' survival-camp-panel' : ''}`} aria-label={survival ? 'Camp crafting and building' : 'Salvage workshop crafting'}>
+          {survival && view.me.workshopOpen && view.me.buildSite && (
+            <div className="camp-tabs" role="tablist" aria-label="Camp workbench actions">
+              <button className={campTab === 'craft' ? 'selected' : ''} role="tab" aria-selected={campTab === 'craft'} onClick={() => setCampTab('craft')}>Crafting</button>
+              <button className={campTab === 'build' ? 'selected' : ''} role="tab" aria-selected={campTab === 'build'} onClick={() => setCampTab('build')}>Build {view.me.buildSite}</button>
+            </div>
+          )}
+            {view.me.workshopOpen && (!survival || !view.me.buildSite || campTab === 'craft') && (survival ? <>
             <strong>Camp Crafting Bench</strong>
             <span>Wood {me.survivalInventory.wood} · Stone {me.survivalInventory.stone}</span>
             <button className="primary" disabled={me.hatchet || me.survivalInventory.wood < 2 || me.survivalInventory.stone < 1}
@@ -598,11 +634,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             <button disabled={me.materials.scrap < 1 || me.materials.cloth < 1 || me.flares >= 2}
               onClick={() => room.send('craft', 'flare')}>Signal Flare · 1 scrap + 1 cloth</button>
             <small>Craft during prep or a match. Guards block one hit; flares stun nearby hunters.</small>
-          </>}
-        </section>
-      )}
-      {survival && view.me.buildSite && (
-        <section className="workshop-panel blueprint-panel" aria-label="Build structure">
+          </>)}
+          {survival && view.me.buildSite && (!view.me.workshopOpen || campTab === 'build') && <>
           <strong>{view.me.buildSite === 'campfire' ? 'Campfire' : view.me.buildSite === 'shelter' ? 'Shelter' : 'Garden'} Blueprint</strong>
           {view.me.buildSite === 'campfire' && <>
             <span>Cost: {builderBoost ? 1 : 3} wood · 2 stone</span>
@@ -620,6 +653,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               onClick={() => room.send('build', 'garden')}>Plant Garden</button>
           </>}
           <small>Stay near your blueprint while the group builds.</small>
+          </>}
         </section>
       )}
 
@@ -654,11 +688,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <div className="hotbar-wrap">
           <div className={`stamina pc ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
           <div className="hotbar">
-            <div className={`slot ${me.prompt ? 'on' : ''}`}><kbd>{hunter ? 'K' : 'E'}</kbd><span>{hunter ? (me.attackCd ? 'Wait' : 'Kill') : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'Hold' : 'Use'}</span></div>
+            <div className={`slot ${me.prompt ? 'on' : ''}`}><kbd>{hunter ? 'K' : 'E'}</kbd><span>{hunter ? (me.attackCd ? 'Wait' : 'Kill') : me.status === 'hidden' ? 'Leave' : survival ? me.prompt.toLowerCase().includes('bandit') ? 'Attack' : 'Interact' : me.prompt.startsWith('Hold to ') ? 'Hold' : 'Use'}</span></div>
             <div className={`slot ${ctl.current.sprint ? 'on' : ''}`}><kbd>Shift</kbd><span>Run Fast</span></div>
             <div className="slot"><kbd>Space</kbd><span>Jump</span></div>
             <div className={`slot ${me.ability ? 'on' : me.cooldown ? 'cd' : ''}`}>
-              <kbd>Q</kbd><span>{me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability}</span>
+              <kbd>Q</kbd><span>{abilityButtonLabel}</span>
             </div>
             {!hunter && !survival && (
               <div className={`slot ${me.flares > 0 ? 'on' : 'cd'}`}>
@@ -677,10 +711,10 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       {!spectator && showTouch && <>
         <div className={`stamina ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
         <div className="stick" style={{ width: settings.stick, height: settings.stick }}><b style={{ transform: `translate(${knob.x}px,${knob.y}px)` }} /></div>
-        {button('use', hunter ? (me.attackCd ? 'Wait' : 'KILL') : me.status === 'hidden' ? 'Leave' : me.prompt.startsWith('Hold to ') ? 'HOLD' : 'Use / Hide', () => { if (hunter) tap.current.doKill(); else ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
+        {button('use', hunter ? (me.attackCd ? 'Wait' : 'KILL') : me.status === 'hidden' ? 'Leave' : survival ? me.prompt.toLowerCase().includes('bandit') ? 'Attack' : 'Interact' : me.prompt.startsWith('Hold to ') ? 'HOLD' : 'Use / Hide', () => { if (hunter) tap.current.doKill(); else ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
         {button('sprint', 'Run Fast', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
         {button('jump', 'Jump', () => tap.current.jump())}
-        {button('ability', me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability, () => tap.current.useAbility(), undefined, me.ability ? 'ready' : '')}
+        {button('ability', abilityButtonLabel, () => tap.current.useAbility(), undefined, me.ability ? 'ready' : '')}
         {!hunter && !survival && button('flare', me.flares > 0 ? 'Flash Stun' : '0', () => tap.current.popFlare(), undefined, me.flares > 0 ? 'ready' : '')}
         {hunter && button('trap', me.trapCd ? `${me.trapCd}s` : `Trap (${me.trapsLeft})`, () => tap.current.setTrap())}
       </>}

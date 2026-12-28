@@ -9,7 +9,7 @@ import type { CosmeticItem, CosmeticSlot } from '../../shared/cosmetics';
 import Preview from './Preview';
 import MapArt from './MapArt';
 import { speak } from './voice';
-import type { Profile } from '../../server/db';
+import type { FriendMessage, Profile, SocialSnapshot } from '../../server/db';
 import GameScreen from './Game';
 import { client, uid, remember, remembered, profileUrlFor, apiBase, loadAuth, saveAuth, AuthUser } from './net';
 import { load, save, defaultLayout, Settings, Quality } from './settings';
@@ -61,6 +61,15 @@ export default function App() {
   const [authUser, setAuthUser] = useState('');
   const [authPass, setAuthPass] = useState('');
   const [authErr, setAuthErr] = useState('');
+  const [social, setSocial] = useState<SocialSnapshot | null>(null);
+  const [socialError, setSocialError] = useState('');
+  const [socialNotice, setSocialNotice] = useState('');
+  const [friendCodeInput, setFriendCodeInput] = useState('');
+  const [selectedFriend, setSelectedFriend] = useState('');
+  const [messages, setMessages] = useState<FriendMessage[]>([]);
+  const [chatDraft, setChatDraft] = useState('');
+  const [socialBusy, setSocialBusy] = useState(false);
+  const [friendCodeCopied, setFriendCodeCopied] = useState(false);
   const [shopSlot, setShopSlot] = useState<CosmeticSlot>('outfit');
   const [shopPreviewId, setShopPreviewId] = useState('');
   const [shopError, setShopError] = useState('');
@@ -172,7 +181,7 @@ export default function App() {
       });
       const data = await res.json();
       if (!res.ok) { setAuthErr(data.error || 'Authentication failed.'); return; }
-      const user: AuthUser = { username: data.username, uid: data.uid, token: data.token };
+      const user: AuthUser = { username: data.username, uid: data.uid, token: data.token, friendCode: data.friendCode };
       saveAuth(user); setAuth(user);
       setName(user.username); keep('hh-name', user.username);
       setAuthPass('');
@@ -187,6 +196,120 @@ export default function App() {
   const logout = () => {
     saveAuth(null); setAuth(null); clearPanels(); setXp(null);
   };
+  async function socialRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+    if (!auth?.token || auth.guest) throw new Error('Sign in with an account to use friends and chat.');
+    const response = await fetch(`${apiBase}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${auth.token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const data = await response.json() as T & { error?: string };
+    if (!response.ok) throw new Error(data.error || 'The social request failed.');
+    return data;
+  }
+  async function refreshSocial() {
+    const snapshot = await socialRequest<SocialSnapshot>('/api/social');
+    setSocial(snapshot);
+    setSelectedFriend(current => current && snapshot.friends.some(friend => friend.uid === current) ? current : '');
+  }
+  useEffect(() => {
+    if (!auth?.token || auth.guest) {
+      setSocial(null); setSelectedFriend(''); setMessages([]);
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      try {
+        await socialRequest('/api/social/presence', 'POST');
+        const snapshot = await socialRequest<SocialSnapshot>('/api/social');
+        if (active) {
+          setSocial(snapshot);
+          setSocialError('');
+          setSelectedFriend(current => current && snapshot.friends.some(friend => friend.uid === current) ? current : '');
+        }
+      } catch (error) {
+        if (active) setSocialError(error instanceof Error ? error.message : 'Could not load friends.');
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 12_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [auth?.token, auth?.guest]);
+  useEffect(() => {
+    if (panel !== 'friends' || !selectedFriend || !auth?.token || auth.guest) {
+      setMessages([]);
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const list = await socialRequest<FriendMessage[]>(`/api/social/friends/${encodeURIComponent(selectedFriend)}/messages`);
+        if (active) setMessages(list);
+      } catch (error) {
+        if (active) setSocialError(error instanceof Error ? error.message : 'Could not load chat.');
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 2_500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [panel, selectedFriend, auth?.token, auth?.guest]);
+  async function onSendFriendRequest(event: React.FormEvent) {
+    event.preventDefault();
+    setSocialBusy(true); setSocialError(''); setSocialNotice('');
+    try {
+      await socialRequest('/api/social/requests', 'POST', { friendCode: friendCodeInput });
+      setFriendCodeInput(''); setSocialNotice('Friend request sent.');
+      await refreshSocial();
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Could not send friend request.');
+    } finally { setSocialBusy(false); }
+  }
+  async function onRespondFriendRequest(requestId: string, accept: boolean) {
+    setSocialBusy(true); setSocialError(''); setSocialNotice('');
+    try {
+      await socialRequest(`/api/social/requests/${encodeURIComponent(requestId)}`, 'PATCH', { accept });
+      setSocialNotice(accept ? 'Friend request accepted.' : 'Friend request declined.');
+      await refreshSocial();
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Could not update friend request.');
+    } finally { setSocialBusy(false); }
+  }
+  async function onRemoveFriend(friendUid: string) {
+    setSocialBusy(true); setSocialError(''); setSocialNotice('');
+    try {
+      await socialRequest(`/api/social/friends/${encodeURIComponent(friendUid)}`, 'DELETE');
+      if (selectedFriend === friendUid) { setSelectedFriend(''); setMessages([]); }
+      setSocialNotice('Friend removed.');
+      await refreshSocial();
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Could not remove friend.');
+    } finally { setSocialBusy(false); }
+  }
+  async function onSendChat(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selectedFriend || !chatDraft.trim()) return;
+    setSocialBusy(true); setSocialError('');
+    try {
+      const message = await socialRequest<FriendMessage>(
+        `/api/social/friends/${encodeURIComponent(selectedFriend)}/messages`, 'POST', { text: chatDraft },
+      );
+      setMessages(current => [...current.filter(item => item.id !== message.id), message].slice(-50));
+      setChatDraft('');
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Could not send chat message.');
+    } finally { setSocialBusy(false); }
+  }
+  async function copyFriendCode() {
+    const friendCode = social?.friendCode ?? auth?.friendCode;
+    if (!friendCode) return;
+    try {
+      await navigator.clipboard.writeText(friendCode);
+      setFriendCodeCopied(true);
+      window.setTimeout(() => setFriendCodeCopied(false), 1800);
+    } catch {
+      setSocialError('Could not copy the friend code. Select and copy it manually.');
+    }
+  }
   async function changeCosmetic(item: CosmeticItem, action: 'buy' | 'equip') {
     if (busy) return;
     setBusy(true); setShopError('');
@@ -712,13 +835,71 @@ export default function App() {
     {!room && panel === 'characters' && <div className="modal wide"><div>
       <button className="back-btn" onClick={backPanel}>← Back</button><h2>Characters &amp; Hunters</h2>{characters}
       <button className="primary" onClick={backPanel}>Done</button></div></div>}
-    {panel === 'friends' && <div className="modal"><div><h2>Play with Friends</h2>
-      <button className="back-btn" onClick={backPanel}>← Back</button>
-      <p>Click <b>Create Private Room</b>, then share the <b>Invite</b> link or 5-letter room code with your friends.</p>
-      <button className="primary" onClick={() => { clearPanels(); connect('create'); }}>Create Private Room</button>
-      <button onClick={backPanel}>Close</button></div></div>}
+    {panel === 'friends' && <div className="modal wide"><div className="friends-modal">
+      <button className="back-btn" onClick={backPanel}>← Back</button><h2>Friends</h2>
+      {(!auth?.token || auth.guest) ? <>
+        <p>Sign in or create an account to get a friend code, send requests, see who is online, and chat.</p>
+        <button className="primary" onClick={logout}>Create Account / Sign In</button>
+      </> : <>
+        <div className="friend-code-card">
+          <div><span>Your friend code</span><strong>{social?.friendCode ?? auth.friendCode ?? 'Loading…'}</strong></div>
+          <button onClick={copyFriendCode} disabled={!social?.friendCode && !auth.friendCode}>{friendCodeCopied ? 'Copied' : 'Copy code'}</button>
+        </div>
+        <form className="friend-add-form" onSubmit={onSendFriendRequest}>
+          <input aria-label="Friend code" placeholder="Enter 8-character friend code" maxLength={8} value={friendCodeInput}
+            onChange={event => setFriendCodeInput(event.target.value.toUpperCase())} />
+          <button className="primary" disabled={socialBusy || friendCodeInput.length !== 8}>Send request</button>
+        </form>
+        {socialError && <p className="error">{socialError}</p>}
+        {socialNotice && <p className="social-notice">{socialNotice}</p>}
+        <section className="social-section">
+          <h3>Incoming requests {social?.incoming.length ? `(${social.incoming.length})` : ''}</h3>
+          {social?.incoming.length ? <ul className="social-list">{social.incoming.map(request => <li key={request.id}>
+            <span><b>{request.username}</b><small>Code {request.friendCode}</small></span>
+            <div className="social-actions">
+              <button className="primary" disabled={socialBusy} onClick={() => onRespondFriendRequest(request.id, true)}>Accept</button>
+              <button disabled={socialBusy} onClick={() => onRespondFriendRequest(request.id, false)}>Decline</button>
+            </div>
+          </li>)}</ul> : <p className="social-empty">No incoming requests.</p>}
+        </section>
+        <section className="social-section">
+          <h3>Friends {social?.friends.length ? `(${social.friends.length})` : ''}</h3>
+          {social?.friends.length ? <ul className="social-list">{social.friends.map(friend => <li key={friend.uid} className={selectedFriend === friend.uid ? 'selected' : ''}>
+            <button className="friend-select" onClick={() => { setSelectedFriend(friend.uid); setSocialError(''); }}>
+              <i className={friend.online ? 'online' : ''} /><span><b>{friend.username}</b><small>{friend.online ? 'Online' : 'Offline'}</small></span>
+            </button>
+            <button className="danger-btn" disabled={socialBusy} onClick={() => onRemoveFriend(friend.uid)}>Remove</button>
+          </li>)}</ul> : <p className="social-empty">Add a friend with their code to start chatting.</p>}
+        </section>
+        {social?.outgoing.length ? <section className="social-section">
+          <h3>Sent requests</h3><ul className="social-list">{social.outgoing.map(request => <li key={request.id}>
+            <span><b>{request.username}</b><small>Waiting for a response</small></span>
+          </li>)}</ul>
+        </section> : null}
+        {selectedFriend && social?.friends.some(friend => friend.uid === selectedFriend) && <section className="social-section chat-section">
+          <h3>Chat with {social.friends.find(friend => friend.uid === selectedFriend)?.username}</h3>
+          <div className="chat-messages" aria-live="polite">
+            {messages.map(message => <div key={message.id} className={`chat-message${message.fromUid === auth.uid ? ' mine' : ''}`}>
+              <span>{message.fromUid === auth.uid ? 'You' : social.friends.find(friend => friend.uid === selectedFriend)?.username}</span>
+              <p>{message.text}</p><small>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>
+            </div>)}
+            {!messages.length && <p className="social-empty">No messages yet. Say hello!</p>}
+          </div>
+          <form className="chat-form" onSubmit={onSendChat}>
+            <input aria-label="Chat message" placeholder="Write a message…" maxLength={500} value={chatDraft} onChange={event => setChatDraft(event.target.value)} />
+            <button className="primary" disabled={socialBusy || !chatDraft.trim()}>Send</button>
+          </form>
+        </section>}
+        <p className="social-footnote">Online status updates while the player has the game open. Chat refreshes automatically.</p>
+      </>}
+      <button onClick={backPanel}>Close</button>
+    </div></div>}
     {panel === 'profile' && <div className="modal"><div>
       <button className="back-btn" onClick={backPanel}>← Back</button><h2>{auth?.guest ? (name || 'Guest') : `@${auth?.username}`}</h2>
+      {auth && !auth.guest && <div className="friend-code-card">
+        <div><span>Your friend code</span><strong>{social?.friendCode ?? auth.friendCode ?? 'Loading…'}</strong></div>
+        <button onClick={copyFriendCode} disabled={!social?.friendCode && !auth.friendCode}>{friendCodeCopied ? 'Copied' : 'Copy code'}</button>
+      </div>}
       <p>Level {level} · {xpVal} XP · {xp?.coins ?? 0} coins<br />{xp?.wins ?? 0} wins in {xp?.matches ?? 0} matches ({xp?.matches ? Math.round(((xp?.wins ?? 0) / xp.matches) * 100) : 0}%)</p>
       <div className="xpbar"><i style={{ width: `${levelPct}%` }} /></div>
       <ul className="roster">{xp?.history?.map(h => <li key={h.at}><span>{h.role} · {h.won ? 'won' : 'lost'}</span><em>+{h.xp} XP</em></li>)}</ul>

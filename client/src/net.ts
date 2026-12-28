@@ -4,7 +4,7 @@ const url = import.meta.env.DEV ? `http://${location.hostname}:2567` : location.
 export const apiBase = import.meta.env.DEV ? url : '';
 export const client = new Client(url.replace(/^http/, 'ws'));
 
-export type AuthUser = { username: string; uid: string; token: string; guest?: boolean };
+export type AuthUser = { username: string; uid: string; token: string; friendCode?: string; guest?: boolean };
 
 export const uid = (() => {
   try {

@@ -14,7 +14,7 @@ Phones on the same Wi-Fi can open `http://<computer-ip>:2567`, but installing to
 3. Open the https address on Android Chrome, then menu > Add to Home screen.
 
 Check the host's current free-plan limits. Run a single server instance: rooms live in memory.
-The Render blueprint creates only the web service. Add a persistent PostgreSQL database in Render and set the web service's `DATABASE_URL` environment variable to its connection string; otherwise accounts, login tokens, and XP are stored only in process memory and disappear when Render restarts or sleeps. A browser may then keep an old login token and show “Unauthorized account”; sign in again or continue as a guest. Accounts already lost from memory cannot be recovered.
+The Render blueprint creates only the web service. Add a persistent PostgreSQL database in Render and set the web service's `DATABASE_URL` environment variable to its connection string; otherwise accounts, login tokens, XP, friend relationships, and chat messages are stored only in process memory and disappear when Render restarts or sleeps. A browser may then keep an old login token and show “Unauthorized account”; sign in again or continue as a guest. Accounts already lost from memory cannot be recovered.
 
 ## How to play
 - 2 to 10 players. One hunter, two when there are 6 or more.
@@ -25,12 +25,14 @@ The Render blueprint creates only the web service. Add a persistent PostgreSQL d
 - A heartbeat and red edges mean the hunter is near.
 - Desktop: WASD, click view (or drag / arrows) to look, Shift sprint, Space jump, E use, Q ability, T trap.
 
+## Friends
+Registered accounts receive a unique 8-character friend code. Share it to receive friend requests; accepted friends can see online status and exchange private messages in the Friends panel. Online status is based on a recent in-game heartbeat and may take up to 45 seconds to expire after someone closes the game. PostgreSQL (`DATABASE_URL`) is required to keep friend codes, requests, friendships, and chat history across server restarts.
+
 ## Voices
 Characters speak with the phone's text-to-speech. Survivors have a Talk button. Turn voices off in Settings.
 
 ## Not done yet
 - Testing on real 2, 3 and 4 GB Android phones (frame rate, heat, memory, install).
-- Shop, achievements, friend list, chat, crouch, decoy, flash and flashlight.
+- Achievements, crouch, decoy, flash and flashlight.
 - Recorded sound effects and music (current sounds are synthesised).
 - Realistic character models (current ones are built from simple shapes).
-- Real accounts and login (progress is per browser).

@@ -43,7 +43,7 @@ export const LANGS: { id: Lang; label: string; locale: string }[] = [
   { id: 'ne', label: 'नेपाली (Nepali)', locale: 'ne-NP' },
 ];
 export const LINES = {
-  hello: 'Stay together.', go: 'Run! Hide, now!', help: 'Help me! Please!', key: 'I found a key!', gen: 'Generator is running!',
+  hello: 'Stay together.', go: 'Run! Hide, now!', survivalGo: 'Gather supplies and defend your camp!', help: 'Help me! Please!', key: 'I found a key!', gen: 'Generator is running!',
   rescue: 'I have got you. Get up!', thanks: 'Thank you!', trap: 'Ah! My leg! It is a trap!', open: 'The exit is open! Go!', escape: 'I made it out!',
   here: 'Over here!', danger: 'The hunter is close!', hide: 'Quick, hide!',
   hunt: 'I can hear you breathing.', caught: 'There you are.', search: 'Come out, little one.',
@@ -54,6 +54,7 @@ export const LINES_BY_LANG: Record<Lang, Record<LineId, string>> = {
   hi: {
     hello: 'सब साथ रहो।',
     go: 'भागो! जल्दी छिप जाओ!',
+    survivalGo: 'सामान इकट्ठा करो और अपने शिविर की रक्षा करो!',
     help: 'बचाओ! कृपया मेरी मदद करो!',
     key: 'मुझे एक चाबी मिल गई!',
     gen: 'जनरेटर चालू हो गया!',
@@ -72,6 +73,7 @@ export const LINES_BY_LANG: Record<Lang, Record<LineId, string>> = {
   ne: {
     hello: 'सबै सँगै बसौँ।',
     go: 'भाग! छिटो लुक!',
+    survivalGo: 'सामग्री जुटाऊ र आफ्नो शिविरको रक्षा गर!',
     help: 'बचाऊ! कृपया मलाई मद्दत गर!',
     key: 'मैले एउटा साँचो भेट्टाएँ!',
     gen: 'जेनेरेटर चालू भयो!',

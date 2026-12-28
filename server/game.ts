@@ -362,6 +362,8 @@ export class Game {
     if (this.map.mode === 'survival') {
       const spawn = this.map.survival!.spawn;
       l.forEach((p, i) => {
+        if (!SURVIVAL_CHARS.some(character => character.id === p.char))
+          p.char = SURVIVAL_CHARS[i % SURVIVAL_CHARS.length].id;
         Object.assign(p, {
           role: 'survivor', status: 'active', x: spawn.x + ((i % 4) - 1.5) * 1.3,
           z: spawn.z + (Math.floor(i / 4) - 1) * 1.2, y: 0, vy: 0, stamina: 100, tired: false,
@@ -466,7 +468,8 @@ export class Game {
     if (this.phase === 'results') { if (this.time <= 0) this.toLobby(); return; }
     if (this.phase === 'prep' && this.time <= 0) {
       this.phase = 'playing'; this.time = CFG.match;
-      for (const p of this.list) this.say(p, p.role === 'hunter' ? 'hunt' : 'go');
+      for (const p of this.list)
+        this.say(p, this.map.mode === 'survival' ? 'survivalGo' : p.role === 'hunter' ? 'hunt' : 'go');
     }
     else if (this.phase === 'playing' && this.time <= 0) return this.end(this.map.mode === 'survival' ? 'survivors' : 'hunters');
 

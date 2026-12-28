@@ -26,15 +26,71 @@ try {
   const regData = await reg.json() as any;
   assert.equal(regData.username, 'Hero_1');
   assert.ok(regData.token && regData.uid);
+  assert.match(regData.friendCode, /^[A-HJ-NP-Z2-9]{8}$/);
   const dup = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'hero_1', password: 'secret' }) });
   assert.equal(dup.status, 409);
   const bad = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'Hero_1', password: 'wrong' }) });
   assert.equal(bad.status, 401);
   const ok = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'hero_1', password: 'secret' }) });
   assert.equal(ok.status, 200);
+  const loginData = await ok.json() as any;
+  assert.equal(loginData.friendCode, regData.friendCode, 'friend code is stable across sign-ins');
   const me = await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${regData.token}` } });
   assert.equal(me.status, 200);
   assert.equal((await me.json() as any).uid, regData.uid);
+  const guestSocial = await fetch(`${base}/api/social`);
+  assert.equal(guestSocial.status, 401, 'guest cannot access account social data');
+  const friendReg = await fetch(`${base}/api/auth/register`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'Friend_2', password: 'secret' }),
+  });
+  assert.equal(friendReg.status, 200);
+  const friendAccount = await friendReg.json() as any;
+  assert.match(friendAccount.friendCode, /^[A-HJ-NP-Z2-9]{8}$/);
+  assert.notEqual(friendAccount.friendCode, regData.friendCode);
+  const friendHeaders = { Authorization: `Bearer ${friendAccount.token}`, 'Content-Type': 'application/json' };
+  const heroHeaders = { Authorization: `Bearer ${regData.token}`, 'Content-Type': 'application/json' };
+  const sentRequest = await fetch(`${base}/api/social/requests`, {
+    method: 'POST', headers: heroHeaders, body: JSON.stringify({ friendCode: friendAccount.friendCode.toLowerCase() }),
+  });
+  assert.equal(sentRequest.status, 201, 'friend code accepts lowercase input');
+  assert.equal((await fetch(`${base}/api/social/requests`, {
+    method: 'POST', headers: heroHeaders, body: JSON.stringify({ friendCode: friendAccount.friendCode }),
+  })).status, 409, 'duplicate pending request is rejected');
+  assert.equal((await fetch(`${base}/api/social/requests`, {
+    method: 'POST', headers: heroHeaders, body: JSON.stringify({ friendCode: regData.friendCode }),
+  })).status, 400, 'cannot friend yourself');
+  await fetch(`${base}/api/social/presence`, { method: 'POST', headers: heroHeaders });
+  await fetch(`${base}/api/social/presence`, { method: 'POST', headers: friendHeaders });
+  const incoming = await (await fetch(`${base}/api/social`, { headers: friendHeaders })).json() as any;
+  assert.equal(incoming.incoming[0].username, 'Hero_1');
+  const requestId = incoming.incoming[0].id;
+  assert.equal((await fetch(`${base}/api/social/requests/${requestId}`, {
+    method: 'PATCH', headers: heroHeaders, body: JSON.stringify({ accept: true }),
+  })).status, 404, 'only recipient can accept a request');
+  assert.equal((await fetch(`${base}/api/social/requests/${requestId}`, {
+    method: 'PATCH', headers: friendHeaders, body: JSON.stringify({ accept: true }),
+  })).status, 200);
+  const heroSocial = await (await fetch(`${base}/api/social`, { headers: heroHeaders })).json() as any;
+  assert.equal(heroSocial.friends[0].uid, friendAccount.uid);
+  assert.equal(heroSocial.friends[0].online, true, 'recent heartbeat is shown as online');
+  const chatSend = await fetch(`${base}/api/social/friends/${friendAccount.uid}/messages`, {
+    method: 'POST', headers: heroHeaders, body: JSON.stringify({ text: '  Hello friend!  ' }),
+  });
+  assert.equal(chatSend.status, 201);
+  const savedMessage = await chatSend.json() as any;
+  assert.equal(savedMessage.text, 'Hello friend!');
+  const friendChat = await fetch(`${base}/api/social/friends/${regData.uid}/messages`, { headers: friendHeaders });
+  assert.equal((await friendChat.json() as any)[0].text, 'Hello friend!', 'messages are readable by the other friend');
+  assert.equal((await fetch(`${base}/api/social/friends/not-a-friend/messages`, { headers: heroHeaders })).status, 403);
+  assert.equal((await fetch(`${base}/api/social/friends/${friendAccount.uid}/messages`, {
+    method: 'POST', headers: heroHeaders, body: JSON.stringify({ text: 'x'.repeat(501) }),
+  })).status, 400, 'chat message length is bounded');
+  assert.equal((await fetch(`${base}/api/social/friends/${friendAccount.uid}`, {
+    method: 'DELETE', headers: heroHeaders,
+  })).status, 200);
+  assert.equal((await fetch(`${base}/api/social/friends/${friendAccount.uid}/messages`, { headers: heroHeaders })).status, 403,
+    'removed friends can no longer read the chat');
   const guestCosmetic = await fetch(`${base}/api/cosmetics`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

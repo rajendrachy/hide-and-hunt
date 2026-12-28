@@ -168,12 +168,12 @@ console.log('maps: passed');
 {
   const g = new Game();
   const solo = g.add('wildwood-solo', 'Wildwood Solo', 'runner');
-  solo.char = 'forager';
   g.vote(solo.id, 'wildwood');
   assert.ok(g.start());
   assert.equal(g.map.mode, 'survival');
   assert.equal(g.time, CFG.survivalPrep, 'Survival uses a ten-second preparation period');
   assert.equal(solo.role, 'survivor');
+  assert.equal(solo.char, 'forager', 'Survival defaults non-Survival characters to a Survival specialist');
   assert.equal(g.list.some(p => p.ai), false, 'Survival has no AI hunter');
   run(g, CFG.survivalPrep + 0.1);
   assert.equal(g.phase, 'playing');

@@ -902,7 +902,8 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       animate(a.rig, dt, speed, { down: p.status === 'captured', hit: p.hit, hunter: p.role === 'hunter' });
       const headH = p.status === 'captured' ? 1.55 : p.role === 'hunter' ? 2.45 : 2.15;
       a.tag.position.set(root.position.x, root.position.y + headH, root.position.z);
-      a.tag.visible = root.visible;
+      const localX = self?.x ?? v.me.x, localZ = self?.z ?? v.me.z;
+      a.tag.visible = root.visible && !mine && Math.hypot(x - localX, z - localZ) < 3.2;
       if (a.bubble) {
         if (performance.now() > a.until) dropBubble(a);
         else a.bubble.position.set(root.position.x, root.position.y + headH + 0.42, root.position.z);
@@ -934,6 +935,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       const speed = Math.hypot(root.position.x - before.x, root.position.z - before.z) / Math.max(dt, 0.001);
       animate(a.rig, dt, speed, { hunter: true, hit: damaged });
       a.tag.position.set(root.position.x, root.position.y + 2.45, root.position.z);
+      a.tag.visible = Math.hypot(enemy.x - v.me.x, enemy.z - v.me.z) < 4.5;
       if (a.bubble) {
         if (performance.now() > a.until) dropBubble(a);
         else a.bubble.position.set(root.position.x, root.position.y + 2.87, root.position.z);

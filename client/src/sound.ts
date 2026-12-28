@@ -165,11 +165,13 @@ function tone(freq: number, dur: number, vol: number, type: OscillatorType = 'si
   g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.05);
 }
-export function cue(kind: 'jump' | 'ability' | 'trap' | 'flare' | 'safe', enabled: boolean) {
+export function cue(kind: 'jump' | 'ability' | 'survival-jump' | 'survival-ability' | 'trap' | 'flare' | 'safe', enabled: boolean) {
   if (!enabled) return;
   unlock();
   if (kind === 'jump') tone(190, 0.12, 0.14, 'sine', 0, 320);
   if (kind === 'ability') [440, 660].forEach((f, i) => tone(f, 0.16, 0.18, 'triangle', i * 0.06));
+  if (kind === 'survival-jump') tone(250, 0.16, 0.11, 'triangle', 0, 380);
+  if (kind === 'survival-ability') [392, 523, 659].forEach((f, i) => tone(f, 0.24, 0.14, 'sine', i * 0.08));
   if (kind === 'trap') tone(180, 0.09, 0.18, 'square', 0, 95);
   if (kind === 'flare') [880, 1480, 1980].forEach((f, i) => tone(f, 0.25, 0.22, 'triangle', i * 0.04, f * 0.6));
   if (kind === 'safe') [523, 659, 784].forEach((f, i) => tone(f, 0.28, 0.18, 'sine', i * 0.09));
@@ -211,8 +213,15 @@ export function createSound(on: () => boolean) {
     if (v.keyCount > p.keyCount) [880, 1320].forEach((f, i) => tone(f, 0.25, 0.2, 'triangle', i * 0.1));
     if (v.gens.filter(g => g >= 1).length > p.gens.filter(g => g >= 1).length) tone(110, 0.9, 0.25, 'square', 0, 440);
     if (v.me.status === 'captured' && p.me.status !== 'captured') tone(700, 0.8, 0.4, 'sawtooth', 0, 80);
-    if (v.me.invuln && !p.me.invuln) [523, 659, 784].forEach((f, i) => tone(f, 0.22, 0.2, 'triangle', i * 0.08));
-    if (v.me.attackCd && !p.me.attackCd) tone(260, 0.14, 0.22, 'sawtooth', 0, 95);
+    if (v.me.invuln && !p.me.invuln) {
+      if (survival) [392, 523, 659].forEach((f, i) => tone(f, 0.2, 0.13, 'sine', i * 0.07));
+      else [523, 659, 784].forEach((f, i) => tone(f, 0.22, 0.2, 'triangle', i * 0.08));
+    }
+    if (v.me.attackCd && !p.me.attackCd) {
+      if (survival) [330, 440].forEach((f, i) => tone(f, 0.12, 0.12, 'triangle', i * 0.05, f * 0.75));
+      else tone(260, 0.14, 0.22, 'sawtooth', 0, 95);
+    }
+    if (survival && v.me.health < p.me.health) tone(145, 0.18, 0.2, 'triangle', 0, 95);
     if (v.me.rooted && !p.me.rooted) tone(300, 0.2, 0.4, 'square', 0, 90);
     if (v.blackout && !p.blackout) tone(400, 1.2, 0.3, 'sawtooth', 0, 30);
     if (v.frenzy && !p.frenzy) [0, 0.3, 0.6].forEach(d => tone(220, 0.25, 0.3, 'square', d, 330));
