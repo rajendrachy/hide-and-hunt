@@ -212,13 +212,42 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     return { lightMat, rotor, beam };
   });
 
-  // Mission 3: Security Fuse Box
+  // Mission 3: Attractive, High-Visibility Security Fuse Box (cabinet + breakers + ⚡ sign + tall beacon + halo)
   const fy = map.fuseBox.y ?? 0;
-  const fuseBoxMesh = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.85, 1.3, 0.4)), mat(0x3a424d)));
-  fuseBoxMesh.position.set(map.fuseBox.x, fy + 0.65, map.fuseBox.z);
+  const fuseGroup = add(new THREE.Group());
+  fuseGroup.position.set(map.fuseBox.x, fy, map.fuseBox.z);
+  const fusePedestal = new THREE.Mesh(own(new THREE.BoxGeometry(1.15, 0.25, 0.75)), mat(0x232830));
+  fusePedestal.position.y = 0.125;
+  const fuseCabinet = new THREE.Mesh(own(new THREE.BoxGeometry(0.95, 1.45, 0.55)), mat(0x3a4756));
+  fuseCabinet.position.y = 0.95;
+  const fuseTrim = new THREE.Mesh(own(new THREE.BoxGeometry(1.02, 0.14, 0.62)), mat(0xf0b35a, { fog: false }));
+  fuseTrim.position.y = 1.68;
+  const fusePanel = new THREE.Mesh(own(new THREE.BoxGeometry(0.68, 0.85, 0.6)), mat(0x142230, { fog: false }));
+  fusePanel.position.y = 0.98;
+  for (const bx of [-0.18, 0, 0.18]) {
+    const sw = new THREE.Mesh(own(new THREE.BoxGeometry(0.08, 0.28, 0.64)), mat(0x4de8ff, { fog: false }));
+    sw.position.set(bx, 0.96, 0);
+    fuseGroup.add(sw);
+  }
   const fuseLedMat = mat(0xff3b30, { fog: false });
-  const fuseLed = add(new THREE.Mesh(own(new THREE.SphereGeometry(0.14, 8, 6)), fuseLedMat));
-  fuseLed.position.set(map.fuseBox.x, fy + 1.45, map.fuseBox.z);
+  const fuseLed = new THREE.Mesh(own(new THREE.SphereGeometry(0.18, 10, 8)), fuseLedMat);
+  fuseLed.position.y = 1.9;
+  const fuseBeamMat = mat(0x4de8ff, { transparent: true, opacity: 0.34, fog: false });
+  const fuseBeam = new THREE.Mesh(own(new THREE.CylinderGeometry(0.08, 0.16, 4.2, 8)), fuseBeamMat);
+  fuseBeam.position.y = 3.1;
+  const fuseHalo = new THREE.Mesh(own(new THREE.RingGeometry(0.7, 0.88, 24).rotateX(-Math.PI / 2)), mat(0x4de8ff, { transparent: true, opacity: 0.55, fog: false, side: THREE.DoubleSide }));
+  fuseHalo.position.y = 0.04;
+  // Floating "⚡ FUSE BOX" label
+  const fbC = document.createElement('canvas'); fbC.width = 512; fbC.height = 112;
+  const fbG = fbC.getContext('2d')!;
+  fbG.fillStyle = 'rgba(10, 22, 34, 0.88)'; fbG.beginPath(); fbG.roundRect(12, 10, 488, 92, 22); fbG.fill();
+  fbG.strokeStyle = '#4de8ff'; fbG.lineWidth = 5; fbG.stroke();
+  fbG.fillStyle = '#4de8ff'; fbG.font = 'bold 42px sans-serif'; fbG.textAlign = 'center'; fbG.textBaseline = 'middle';
+  fbG.fillText('⚡ FUSE BOX', 256, 56, 460);
+  const fbTex = own(new THREE.CanvasTexture(fbC)); fbTex.colorSpace = THREE.SRGBColorSpace;
+  const fuseTag = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: fbTex, depthTest: false, fog: false })));
+  fuseTag.scale.set(2.1, 0.46, 1); fuseTag.position.y = 2.45; fuseTag.renderOrder = 2;
+  fuseGroup.add(fusePedestal, fuseCabinet, fuseTrim, fusePanel, fuseLed, fuseBeam, fuseHalo, fuseTag);
 
   // Mission 4: Hunter's Cursed Totem
   const ty = map.totem.y ?? 0;
@@ -530,6 +559,10 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       if (g > 0) gens[i].rotor.rotation.x += dt * (g >= 1 ? 9 : 4);
     });
     fuseLedMat.color.setHex(v.fuse >= 1 ? 0x3ddc84 : v.fuse > 0 ? 0xffb020 : 0xff3b30);
+    fuseBeam.visible = v.fuse < 1;
+    fuseTag.visible = v.fuse < 1;
+    fuseHalo.visible = v.fuse < 1;
+    fuseHalo.scale.setScalar(1 + Math.sin(now / 220) * 0.12);
     totemGroup.visible = v.totem < 1;
     totemOrb.rotation.y = now / 450;
     evGroup.visible = !v.evidence;

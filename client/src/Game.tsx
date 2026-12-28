@@ -293,10 +293,10 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     mission = parts.length ? `Left: ${parts.slice(0, 2).join(', ')}${parts.length > 2 ? ` +${parts.length - 2}` : ''}` : 'Go outside the house to win!';
     const candidates: { x: number; z: number; label: string }[] = [];
     if (keysLeft > 0) view.keys.forEach(([x, z]) => candidates.push({ x, z, label: 'Key' }));
-    if (gensLeft > 0) mapDef.generators.forEach((g, i) => { if (view.gens[i] < 1) candidates.push({ x: g.x, z: g.z, label: 'Generator' }); });
-    if (view.fuse < 1) candidates.push({ x: mapDef.fuseBox.x, z: mapDef.fuseBox.z, label: 'Fuse Box' });
-    if (view.totem < 1) candidates.push({ x: mapDef.totem.x, z: mapDef.totem.z, label: 'Hunter Totem' });
-    if (!view.evidence) candidates.push({ x: mapDef.evidence.x, z: mapDef.evidence.z, label: 'Evidence File' });
+    if (gensLeft > 0) mapDef.generators.forEach((g, i) => { if (view.gens[i] < 1) candidates.push({ x: g.x, z: g.z, label: `Generator (F${1 + Math.round((g.y ?? 0) / 3.4)})` }); });
+    if (view.fuse < 1) candidates.push({ x: mapDef.fuseBox.x, z: mapDef.fuseBox.z, label: `Fuse Box (F${1 + Math.round((mapDef.fuseBox.y ?? 0) / 3.4)})` });
+    if (view.totem < 1) candidates.push({ x: mapDef.totem.x, z: mapDef.totem.z, label: `Totem (F${1 + Math.round((mapDef.totem.y ?? 0) / 3.4)})` });
+    if (!view.evidence) candidates.push({ x: mapDef.evidence.x, z: mapDef.evidence.z, label: `Evidence (F${1 + Math.round((mapDef.evidence.y ?? 0) / 3.4)})` });
     let bestD = Infinity;
     for (const c of candidates) {
       const d = Math.hypot(c.x - me.x, c.z - me.z);
