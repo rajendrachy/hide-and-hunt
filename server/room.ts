@@ -1,6 +1,6 @@
 import { Room, Client, matchMaker } from '@colyseus/core';
 import { Game } from './game';
-import { addResult } from './db';
+import { addResult, getAccountByToken, getAccountByUid, getProfile } from './db';
 import { CFG, CHARS } from '../shared/rules';
 import { CHAT, LineId } from '../shared/chars';
 
@@ -25,6 +25,8 @@ export class HideRoom extends Room {
 
     this.onMessage('input', (c, m) => this.game.setInput(c.sessionId, m));
     this.onMessage('action', (c, m) => this.game.action(c.sessionId, String(m)));
+    this.onMessage('craft', (c, recipe) => c.send('craftResult', this.game.craft(c.sessionId, recipe)));
+    this.onMessage('build', (c, kind) => c.send('craftResult', this.game.build(c.sessionId, kind)));
     this.onMessage('ready', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby') p.ready = !!v; });
     this.onMessage('char', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby' && CHARS.some(x => x.id === v)) p.char = v; });
     this.onMessage('start', c => {
@@ -101,8 +103,18 @@ export class HideRoom extends Room {
     if (phase === 'lobby' && !this.roomLocked) this.unlock();
   }
 
-  onJoin(client: Client, o: any) {
-    const uid = typeof o?.uid === 'string' ? o.uid.slice(0, 64) : '';
+  async onJoin(client: Client, o: any) {
+    const requestedUid = typeof o?.uid === 'string' ? o.uid.slice(0, 64) : '';
+    const token = typeof o?.token === 'string' ? o.token : '';
+    let uid = '';
+    if (token) {
+      const account = await getAccountByToken(token);
+      if (!account || (requestedUid && account.uid !== requestedUid)) throw new Error('Unauthorized account.');
+      uid = account.uid;
+    } else if (requestedUid) {
+      if (await getAccountByUid(requestedUid)) throw new Error('Sign in to this account.');
+      uid = requestedUid;
+    }
     if (uid) {
       for (const [sid, existingUid] of [...this.uids.entries()]) {
         if (existingUid === uid && sid !== client.sessionId) {
@@ -120,9 +132,17 @@ export class HideRoom extends Room {
       const suffix = `_${n++}`;
       finalName = baseName.slice(0, 14 - suffix.length) + suffix;
     }
-    this.game.add(client.sessionId, finalName, o?.char);
+    const player = this.game.add(client.sessionId, finalName, o?.char);
     this.game.setHunter(client.sessionId, o?.hunter);
-    if (uid) this.uids.set(client.sessionId, uid);
+    if (uid) {
+      this.uids.set(client.sessionId, uid);
+      try {
+        const profile = await getProfile(uid);
+        if (this.game.players.get(client.sessionId) === player) player.cosmetics = profile.cosmetics.equipped;
+      } catch (error) {
+        console.error(`Could not load cosmetics for ${client.sessionId}.`, error);
+      }
+    }
     if (!this.host || !this.game.players.has(this.host)) this.host = client.sessionId;
   }
 

@@ -5,7 +5,7 @@ import express from 'express';
 import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { HideRoom } from './room';
-import { initDb, getProfile, registerAccount, loginAccount, getAccountByToken } from './db';
+import { initDb, getProfile, registerAccount, loginAccount, getAccountByToken, getAccountByUid, updateCosmetic } from './db';
 
 const app = express();
 app.use(express.json({ limit: '16kb' }));
@@ -13,6 +13,29 @@ const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 app.get('/health', (_q, r) => { r.send('ok'); });
 app.get('/api/profile/:id', async (q, r) => {
   try { r.json(await getProfile(String(q.params.id).slice(0, 64))); } catch { r.status(500).json({}); }
+});
+app.post('/api/cosmetics', async (q, r) => {
+  try {
+    const action = q.body?.action;
+    if (action !== 'buy' && action !== 'equip') return r.status(400).json({ error: 'Invalid cosmetic action.' });
+    const cosmeticId = String(q.body?.id ?? '');
+    const token = String(q.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    let uid: string;
+    if (token) {
+      const account = await getAccountByToken(token);
+      if (!account) return r.status(401).json({ error: 'Unauthorized.' });
+      uid = account.uid;
+    } else {
+      uid = String(q.body?.uid ?? '').slice(0, 64);
+      if (!uid || await getAccountByUid(uid)) return r.status(401).json({ error: 'Sign in to change this account’s cosmetics.' });
+    }
+
+    const result = await updateCosmetic(uid, action, cosmeticId);
+    if ('error' in result) return r.status(result.status).json({ error: result.error });
+    r.json(result.profile);
+  } catch {
+    r.status(500).json({ error: 'Could not update cosmetics.' });
+  }
 });
 app.post('/api/auth/register', async (q, r) => {
   try {

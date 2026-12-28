@@ -1,13 +1,19 @@
 /** All match rules. Pure logic, no networking, so it can be tested directly. */
-import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt } from '../shared/map';
+import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt, CraftingMaterial, SurvivalResourceKind, WildlifeKind, StructureKind, BuildSite } from '../shared/map';
 import { HUNTERS, LineId } from '../shared/chars';
 import { CFG, CHARS, step, Input, Move } from '../shared/rules';
+import { DEFAULT_LOADOUT } from '../shared/cosmetics';
+import type { CosmeticLoadout } from '../shared/cosmetics';
 import { createBrain, stepAiHunter, AiBrain } from './ai';
 
 export type Status = 'active' | 'hidden' | 'captured' | 'out' | 'escaped';
 export type Player = Move & {
   id: string; name: string; char: string; ready: boolean; connected: boolean; ai?: boolean; mic: boolean;
   role: 'survivor' | 'hunter'; status: Status; yaw: number; stamina: number; tired: boolean;
+  cosmetics: CosmeticLoadout;
+  materials: { scrap: number; cloth: number };
+  survivalInventory: { wood: number; stone: number; berries: number; meat: number; hide: number };
+  health: number; hunger: number; hatchet: boolean; spear: boolean; huntProgress: number;
   input: Input; usePressed: boolean; spot: number; captureLeft: number; captures: number;
   rescue: number; abilityLeft: number; cooldown: number; trapCd: number; attackCd: number;
   rooted: number; invuln: number; item: '' | 'stick' | 'shield'; flares: number; prompt: string; progress: number; rescued: number; repaired: number; caught: number; hunter: string; vote: MapId; rematch: boolean;
@@ -16,6 +22,9 @@ export type Say = { id: string; line: LineId };
 export type Noise = { x: number; z: number; t: number };
 export type Phase = 'lobby' | 'prep' | 'playing' | 'results';
 type MatchEvent = 'second-wind' | 'hunter-rush' | 'echoing-footsteps';
+type SurvivalResource = Pt & { kind: SurvivalResourceKind; amount: number; taken: boolean };
+type Wildlife = Pt & { kind: WildlifeKind; alive: boolean };
+type Structure = BuildSite & { built: boolean };
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z);
 /** Blocks captures and interactions through walls via exact 2D segment-vs-AABB intersection. */
@@ -49,6 +58,10 @@ export class Game {
   time = 0;
   keys: (Pt & { taken: boolean })[] = [];
   items: (Pt & { kind: 'stick' | 'shield'; taken: boolean })[] = [];
+  materials: (Pt & { kind: CraftingMaterial; taken: boolean })[] = [];
+  survivalResources: SurvivalResource[] = [];
+  wildlife: Wildlife[] = [];
+  structures: Structure[] = [];
   bellCds: number[] = [0, 0, 0];
   bellRing = 0;
   flashes: { x: number; z: number; t: number }[] = [];
@@ -71,6 +84,7 @@ export class Game {
   private nextEvent = 0;
   private eventRandom: () => number = Math.random;
   private eventNoiseClock = 0;
+  private gardenClock = 45;
   private brains = new Map<string, AiBrain>();
   catchRoll: () => number = Math.random;
   get frenzy() { return this.phase === 'playing' && this.time <= CFG.frenzy; }
@@ -88,6 +102,10 @@ export class Game {
     const p: Player = {
       id, name: String(name || 'Player').slice(0, 14), char: CHARS.some(c => c.id === char) ? String(char) : 'runner',
       ready: false, connected: true, mic: false, role: 'survivor', status: 'active', x: 0, z: 0, y: 0, vy: 0, yaw: 0,
+      cosmetics: { ...DEFAULT_LOADOUT },
+      materials: { scrap: 0, cloth: 0 },
+      survivalInventory: { wood: 0, stone: 0, berries: 0, meat: 0, hide: 0 },
+      health: 100, hunger: 100, hatchet: false, spear: false, huntProgress: 0,
       stamina: 100, tired: false, input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0,
       rescue: 0, abilityLeft: 0, cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, prompt: '', progress: 0,
       rescued: 0, repaired: 0, caught: 0, hunter: 'warden', vote: 'mansion', rematch: false,
@@ -121,6 +139,17 @@ export class Game {
     const p = this.players.get(id);
     if (!p || (this.phase !== 'playing' && this.phase !== 'prep') || p.status !== 'active') return;
     if (p.role === 'hunter' && this.phase !== 'playing') return;
+    if (this.map.mode === 'survival') {
+      if (kind === 'eat-berries' && p.survivalInventory.berries > 0) {
+        p.survivalInventory.berries--;
+        p.hunger = Math.min(100, p.hunger + 28);
+      }
+      if (kind === 'eat-meat' && p.survivalInventory.meat > 0) {
+        p.survivalInventory.meat--;
+        const byFire = this.structures.some(s => s.built && s.kind === 'campfire' && this.near(p, s, 3));
+        p.hunger = Math.min(100, p.hunger + (byFire ? 65 : 48));
+      }
+    }
     if (kind === 'jump' && p.vy === 0 && p.rooted <= 0) { p.vy = 5; this.noise(p); }
     if (kind === 'ability' && p.cooldown <= 0) {
       p.cooldown = 30;
@@ -146,6 +175,71 @@ export class Game {
     }
   }
 
+  craft(id: string, recipe: unknown) {
+    const p = this.players.get(id);
+    if (!p || (this.phase !== 'playing' && this.phase !== 'prep') || p.role !== 'survivor' || p.status !== 'active')
+      return { ok: false, message: 'Only active survivors can craft.' };
+    if (!this.near(p, this.map.workshop.station, 3.2))
+      return { ok: false, message: 'Move to the workshop bench to craft.' };
+    if (this.map.mode === 'survival') {
+      const bag = p.survivalInventory;
+      if (recipe === 'hatchet') {
+        if (p.hatchet) return { ok: false, message: 'You already made a Hatchet.' };
+        if (bag.wood < 2 || bag.stone < 1) return { ok: false, message: 'A Hatchet needs 2 wood and 1 stone.' };
+        bag.wood -= 2; bag.stone--;
+        p.hatchet = true;
+        return { ok: true, message: 'Hatchet crafted — gather one extra wood at each grove.' };
+      }
+      if (recipe === 'spear') {
+        if (p.spear) return { ok: false, message: 'You already made a Hunting Spear.' };
+        if (bag.wood < 2 || bag.stone < 2) return { ok: false, message: 'A Hunting Spear needs 2 wood and 2 stone.' };
+        bag.wood -= 2; bag.stone -= 2;
+        p.spear = true;
+        return { ok: true, message: 'Hunting Spear crafted — hunt faster and collect extra meat.' };
+      }
+      return { ok: false, message: 'That Survival recipe is not available.' };
+    }
+    if (recipe === 'guard') {
+      if (p.item) return { ok: false, message: 'Your defense slot is already occupied.' };
+      if (p.materials.scrap < 2) return { ok: false, message: 'A Scrap Guard needs 2 scrap.' };
+      p.materials.scrap -= 2;
+      p.item = 'shield';
+      return { ok: true, message: 'Scrap Guard crafted — it blocks one hunter hit.' };
+    }
+    if (recipe === 'flare') {
+      if (p.flares >= 2) return { ok: false, message: 'You already carry the maximum of 2 flares.' };
+      if (p.materials.scrap < 1 || p.materials.cloth < 1)
+        return { ok: false, message: 'A Signal Flare needs 1 scrap and 1 cloth.' };
+      p.materials.scrap--;
+      p.materials.cloth--;
+      p.flares++;
+      return { ok: true, message: 'Signal Flare crafted — use F to stun a nearby hunter.' };
+    }
+    return { ok: false, message: 'That recipe is not available.' };
+  }
+
+  build(id: string, kind: unknown) {
+    const p = this.players.get(id);
+    if (!p || this.map.mode !== 'survival' || (this.phase !== 'playing' && this.phase !== 'prep') || p.role !== 'survivor' || p.status !== 'active')
+      return { ok: false, message: 'Only active Survival players can build.' };
+    const site = this.structures.find(s => s.kind === kind && !s.built && this.near(p, s, 2.2));
+    if (!site) return { ok: false, message: 'Move to an open blueprint site to build there.' };
+    const costs: Record<StructureKind, Partial<Player['survivalInventory']>> = {
+      campfire: { wood: 3, stone: 2 },
+      shelter: { wood: 6, hide: 1 },
+      garden: { wood: 4, stone: 1 },
+    };
+    const cost = costs[site.kind];
+    for (const [resource, amount] of Object.entries(cost)) {
+      if (p.survivalInventory[resource as keyof Player['survivalInventory']] < amount)
+        return { ok: false, message: `Not enough materials for the ${site.kind}.` };
+    }
+    for (const [resource, amount] of Object.entries(cost))
+      p.survivalInventory[resource as keyof Player['survivalInventory']] -= amount;
+    site.built = true;
+    return { ok: true, message: `${site.kind[0].toUpperCase()}${site.kind.slice(1)} built!` };
+  }
+
   canStart() {
     const l = this.list.filter(p => !p.ai);
     return this.phase === 'lobby' && l.length >= 1 && l.every(p => p.connected);
@@ -159,14 +253,29 @@ export class Game {
     const tally = MAP_IDS.map(id => ({ id, n: l.filter(p => p.vote === id).length, r: random() }));
     this.map = MAPS[tally.sort((a, b) => b.n - a.n || a.r - b.r)[0].id];
 
-    if (l.length === 1) {
+    if (this.map.mode === 'survival') {
+      const spawn = this.map.survival!.spawn;
+      l.forEach((p, i) => {
+        Object.assign(p, {
+          role: 'survivor', status: 'active', x: spawn.x + ((i % 4) - 1.5) * 1.3,
+          z: spawn.z + (Math.floor(i / 4) - 1) * 1.2, y: 0, vy: 0, stamina: 100, tired: false,
+          input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0, rescue: 0, abilityLeft: 0,
+          cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 0,
+          materials: { scrap: 0, cloth: 0 }, survivalInventory: { wood: 0, stone: 0, berries: 0, meat: 0, hide: 0 },
+          health: 100, hunger: 100, hatchet: false, spear: false, huntProgress: 0,
+          prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
+        });
+      });
+    } else if (l.length === 1) {
       // Solo player plays as survivor against an AI Hunter
       const human = l[0];
       const hs = survivorSpawns[0];
       Object.assign(human, {
         role: 'survivor', status: 'active', x: hs.x, z: hs.z, y: 0, vy: 0, stamina: 100, tired: false,
         input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0, rescue: 0, abilityLeft: 0,
-        cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
+        cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, materials: { scrap: 0, cloth: 0 },
+        survivalInventory: { wood: 0, stone: 0, berries: 0, meat: 0, hide: 0 }, health: 100, hunger: 100, hatchet: false, spear: false, huntProgress: 0,
+        prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
       });
       const hDef = HUNTERS[Math.floor(random() * HUNTERS.length)];
       const ai = this.add('ai-hunter', `${hDef.name} (AI)`, 'runner');
@@ -185,7 +294,9 @@ export class Game {
         Object.assign(p, {
           role: hunter ? 'hunter' : 'survivor', status: 'active', x: s.x, z: s.z, y: 0, vy: 0, stamina: 100, tired: false,
           input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0, rescue: 0, abilityLeft: 0,
-          cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
+          cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, materials: { scrap: 0, cloth: 0 },
+          survivalInventory: { wood: 0, stone: 0, berries: 0, meat: 0, hide: 0 }, health: 100, hunger: 100, hatchet: false, spear: false, huntProgress: 0,
+          prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
         });
       });
     }
@@ -193,6 +304,11 @@ export class Game {
     for (const p of l) p.rematch = false;
     this.keys = [...this.map.keySpawns].sort(() => random() - 0.5).slice(0, 5).map(k => ({ ...k, taken: false }));
     this.items = this.map.itemSpawns.map((it, idx) => ({ ...it, kind: idx % 2 === 0 ? 'stick' : 'shield', taken: false }));
+    this.materials = this.map.workshop.materials.map(material => ({ ...material, taken: false }));
+    this.survivalResources = this.map.survival?.resources.map(resource => ({ ...resource, taken: false })) ?? [];
+    this.wildlife = this.map.survival?.animals.map(animal => ({ ...animal, alive: true })) ?? [];
+    this.structures = this.map.survival?.buildSites.map(site => ({ ...site, built: false })) ?? [];
+    this.gardenClock = 45;
     this.bellCds = this.map.bells.map(() => 0);
     this.bellRing = 0;
     this.flashes = [];
@@ -230,9 +346,9 @@ export class Game {
       this.phase = 'playing'; this.time = CFG.match;
       for (const p of this.list) this.say(p, p.role === 'hunter' ? 'hunt' : 'go');
     }
-    else if (this.phase === 'playing' && this.time <= 0) return this.end('hunters');
+    else if (this.phase === 'playing' && this.time <= 0) return this.end(this.map.mode === 'survival' ? 'survivors' : 'hunters');
 
-    if (this.phase === 'playing') {
+    if (this.phase === 'playing' && this.map.mode !== 'survival') {
       this.blackout = Math.max(0, this.blackout - dt);
       this.nextBlackout -= dt;
       if (this.nextBlackout <= 0) { this.blackout = CFG.blackout; this.nextBlackout = 60 + Math.random() * 30; }
@@ -257,6 +373,16 @@ export class Game {
         }
       } else {
         this.eventNoiseClock = 0;
+      }
+    }
+    if (this.phase === 'playing' && this.map.mode === 'survival') {
+      this.gardenClock -= dt;
+      if (this.gardenClock <= 0) {
+        this.gardenClock = 45;
+        for (const garden of this.structures.filter(s => s.built && s.kind === 'garden')) {
+          if (!this.survivalResources.some(r => !r.taken && r.kind === 'berries' && dist(r, garden) < 0.5))
+            this.survivalResources.push({ x: garden.x, z: garden.z, kind: 'berries', amount: 2, taken: false });
+        }
       }
     }
     this.noiseClock -= dt;
@@ -322,7 +448,11 @@ export class Game {
       step(p, p.input.mx, p.input.mz, frozen ? 0 : speed + boost, dt, this.doorOpen, this.map, this.phase === 'prep');
       if (hunter && p.x < -27.5) p.x = -27.5; // Keep hunter inside the estate; outside yard is survivor safe zone
       if (pulse && sprinting) this.noise(p);
-      if (hunter) this.hunterUse(p, pressed); else this.survivorUse(p, pressed, dt, moving);
+      if (this.map.mode === 'survival') {
+        if (this.phase === 'playing') this.tickSurvival(p, dt);
+        if (p.health <= 0) continue;
+        this.survivalUse(p, dt, moving);
+      } else if (hunter) this.hunterUse(p, pressed); else this.survivorUse(p, pressed, dt, moving);
     }
     this.checkEnd();
   }
@@ -352,6 +482,11 @@ export class Game {
     if (!p.item) {
       const autoItem = this.items.find(it => !it.taken && dist(it, p) < 1.15);
       if (autoItem) { autoItem.taken = true; p.item = autoItem.kind; }
+    }
+    const material = this.materials.find(it => !it.taken && dist(it, p) < 1.15);
+    if (material) {
+      material.taken = true;
+      p.materials[material.kind]++;
     }
 
     const mate = this.list.find(o => o.status === 'captured' && o !== p && this.near(o, p, 1.6));
@@ -424,11 +559,54 @@ export class Game {
       if (pressed) { this.evidence = true; p.repaired++; this.checkDoor(); }
       return;
     }
+    if (this.near(this.map.workshop.station, p, 2.8)) {
+      p.prompt = 'Use Salvage Workbench';
+      return;
+    }
     const spot = p.rooted > 0 ? -1 : this.map.hideSpots.findIndex(s => this.near(s, p, 1.4));
     if (spot >= 0 && !this.list.some(o => o.status === 'hidden' && o.spot === spot)) {
       p.prompt = 'Hide';
       if (pressed) { p.status = 'hidden'; p.spot = spot; p.x = this.map.hideSpots[spot].x; p.z = this.map.hideSpots[spot].z; p.y = 0; p.vy = 0; }
     }
+  }
+
+  private tickSurvival(p: Player, dt: number) {
+    p.hunger = Math.max(0, p.hunger - dt * 0.25);
+    if (p.hunger <= 0) p.health = Math.max(0, p.health - dt * 4);
+    else if (this.structures.some(s => s.built && s.kind === 'shelter' && this.near(p, s, 3)))
+      p.health = Math.min(100, p.health + dt * 1.5);
+    if (p.health <= 0) p.status = 'out';
+  }
+
+  private survivalUse(p: Player, dt: number, moving: boolean) {
+    const resource = this.survivalResources.find(r => !r.taken && this.near(r, p, 1.8));
+    if (resource) {
+      resource.taken = true;
+      p.survivalInventory[resource.kind] += resource.amount + (resource.kind === 'wood' && p.hatchet ? 1 : 0);
+      p.prompt = `Collected ${resource.amount} ${resource.kind}`;
+      return;
+    }
+    const animal = this.wildlife.find(a => a.alive && this.near(a, p, 2));
+    if (animal) {
+      p.prompt = `Hold to hunt ${animal.kind}`;
+      if (p.input.use && !moving) {
+        p.huntProgress += dt;
+        p.progress = Math.min(1, p.huntProgress / (p.spear ? 2.2 : 4.5));
+        if (p.progress >= 1) {
+          animal.alive = false;
+          p.survivalInventory.meat += p.spear ? 2 : 1;
+          p.survivalInventory.hide++;
+          p.huntProgress = 0;
+          p.prompt = `${animal.kind} hunted · meat and hide collected`;
+        }
+      } else {
+        p.huntProgress = Math.max(0, p.huntProgress - dt * 0.5);
+      }
+      return;
+    }
+    p.huntProgress = 0;
+    const site = this.structures.find(s => !s.built && this.near(s, p, 2.2));
+    if (site) p.prompt = `Build ${site.kind}`;
   }
 
   private hunterUse(p: Player, pressed: boolean) {
@@ -487,6 +665,10 @@ export class Game {
   private checkEnd() {
     if (this.phase !== 'prep' && this.phase !== 'playing') return;
     const s = this.list.filter(p => p.role === 'survivor');
+    if (this.map.mode === 'survival') {
+      if (s.length > 0 && !s.some(p => p.status === 'active')) this.end('hunters');
+      return;
+    }
     const free = s.some(p => p.status === 'active' || p.status === 'hidden');
     const escaped = s.some(p => p.status === 'escaped');
     if (!this.list.some(p => p.role === 'hunter')) return this.end('survivors');
@@ -546,27 +728,41 @@ export class Game {
     return {
       danger: Math.round(danger * 10) / 10, blackout: this.blackout > 0, frenzy: this.frenzy, bellRing: this.bellRing > 0,
       event: this.event, eventTime: Math.ceil(this.eventTime),
-      map: this.map.id, phase: this.phase, time: Math.ceil(this.time), winner: this.winner, keyCount: this.keyCount, gens: this.gens,
+      map: this.map.id, mode: this.map.mode ?? 'ghost', phase: this.phase, time: Math.ceil(this.time), winner: this.winner, keyCount: this.keyCount, gens: this.gens,
       fuse: this.fuse, totem: this.totem, evidence: this.evidence, open: this.doorOpen, workPct,
       me: {
         id, role: me.role, status: me.status, x: me.x, z: me.z, y: me.y, seq: me.input.seq, stamina: Math.round(me.stamina), tired: me.tired,
+        cosmetics: me.cosmetics,
         attackCd: me.attackCd > 0, prompt: me.prompt, progress: me.progress, cooldown: Math.ceil(me.cooldown), ability: me.abilityLeft > 0, abilityLeft: Math.ceil(me.abilityLeft),
         trapCd: Math.ceil(me.trapCd), trapsLeft: hunter ? Math.max(0, CFG.maxTraps - this.traps.filter(t => t.owner === id).length) : 0,
         rooted: me.rooted > 0, invuln: me.invuln > 0, haste: me.role === 'survivor' && me.invuln > CFG.rescueInvuln - 1.5,
-        item: me.item, flares: me.flares, captureLeft: Math.ceil(me.captureLeft), rematch: me.rematch, advice,
+        item: me.item, flares: me.flares, materials: { ...me.materials },
+        workshopOpen: playing && !hunter && me.status === 'active' && this.near(me, this.map.workshop.station, 3.2),
+        health: Math.ceil(me.health), hunger: Math.ceil(me.hunger), survivalInventory: { ...me.survivalInventory },
+        hatchet: me.hatchet, spear: me.spear,
+        buildSite: this.map.mode === 'survival' && playing && me.status === 'active'
+          ? this.structures.find(s => !s.built && this.near(me, s, 2.2))?.kind ?? '' : '',
+        captureLeft: Math.ceil(me.captureLeft), rematch: me.rematch, advice,
         hits: me.captures, lives: Math.ceil(Math.max(0, CFG.maxHits - me.captures) / 2), solo: this.list.some(p => p.ai),
         reward: this.phase === 'results' ? this.reward(me) : 0,
       },
       players: this.list.map(p => {
         const unseen = hunter && p.status === 'hidden';
         return {
-          id: p.id, name: p.name, char: p.char, hunter: p.hunter, vote: p.vote, role: p.role, ai: !!p.ai, mic: p.mic, status: unseen ? 'active' : p.status, ready: p.ready, connected: p.connected, rematch: p.rematch,
+          id: p.id, name: p.name, char: p.char, hunter: p.hunter, vote: p.vote, role: p.role, ai: !!p.ai, mic: p.mic, status: unseen ? 'active' : p.status, ready: p.ready, connected: p.connected, rematch: p.rematch, cosmetics: p.cosmetics,
           pos: playing && p.id !== id && !unseen && p.status !== 'out' && p.status !== 'escaped' ? [+p.x.toFixed(2), +p.z.toFixed(2), +p.y.toFixed(2), +p.yaw.toFixed(2)] : null,
           rescued: p.rescued, repaired: p.repaired, caught: p.caught, hit: p.attackCd > 1,
         };
       }),
       keys: hunter ? [] : this.keys.filter(k => !k.taken).map(k => [k.x, k.z]),
       items: hunter ? [] : this.items.filter(it => !it.taken).map(it => [it.x, it.z, it.kind === 'stick' ? 0 : 1]),
+      materials: !playing || hunter ? [] : this.materials.filter(it => !it.taken).map(it => [it.x, it.z, it.kind === 'scrap' ? 0 : 1]),
+      survivalResources: !playing || this.map.mode !== 'survival' ? [] : this.survivalResources.filter(r => !r.taken)
+        .map(r => [r.x, r.z, r.kind === 'wood' ? 0 : r.kind === 'stone' ? 1 : 2, r.amount]),
+      wildlife: this.map.mode !== 'survival' ? [] : this.wildlife.filter(a => a.alive).map(a => [a.x, a.z, a.kind === 'deer' ? 0 : 1]),
+      buildSites: this.map.mode !== 'survival' ? [] : this.structures.map(s => [s.x, s.z, s.kind === 'campfire' ? 0 : s.kind === 'shelter' ? 1 : 2, s.built ? 1 : 0]),
+      structures: this.map.mode !== 'survival' ? [] : this.structures.filter(s => s.built)
+        .map(s => [s.x, s.z, s.kind === 'campfire' ? 0 : s.kind === 'shelter' ? 1 : 2]),
       bells: this.map.bells.map((b, i) => [b.x, b.z, (this.bellCds[i] ?? 0) > 0 ? 1 : 0]),
       flashes: this.flashes.map(f => [f.x, f.z, +(1.5 - f.t).toFixed(2)]),
       traps: this.traps.filter(t => hunter || spectator || dist(t, me) < 3).map(t => [t.x, t.z, t.y ?? 0]),

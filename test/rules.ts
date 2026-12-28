@@ -138,12 +138,86 @@ for (const id of MAP_IDS) {
       seen.add(k); todo.push({ x: m.x, z: m.z, y: m.y }); reached.push({ x: m.x, z: m.z, y: m.y });
     }
   }
-  for (const t of [...map.hideSpots, ...map.keySpawns, ...map.generators, map.fuseBox, map.totem, map.evidence, ...hunterSpawns, ...survivorSpawns, { x: 29, z: 0 }])
+  for (const t of [...map.hideSpots, ...map.keySpawns, ...map.generators, map.fuseBox, map.totem, map.evidence, map.workshop.station, ...map.workshop.materials, ...(map.survival ? [map.survival.spawn, ...map.survival.resources, ...map.survival.animals, ...map.survival.buildSites] : []), ...hunterSpawns, ...survivorSpawns, { x: 29, z: 0 }])
     assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.6 && Math.abs(r.y - (t.y ?? 0)) < 1.5), `${id}: unreachable ${t.x},${t.z},${t.y ?? 0}`);
   const g = new Game(); g.add('a', 'A', 'runner'); g.add('b', 'B', 'medic'); g.vote('a', id); g.vote('b', id); g.start();
   assert.equal(g.map.id, id);
 }
 console.log('maps: passed');
+// Survival is cooperative even when started solo; gathering, crafting, hunting, eating and building are authoritative.
+{
+  const g = new Game();
+  const solo = g.add('wildwood-solo', 'Wildwood Solo', 'runner');
+  g.vote(solo.id, 'wildwood');
+  assert.ok(g.start());
+  assert.equal(g.map.mode, 'survival');
+  assert.equal(solo.role, 'survivor');
+  assert.equal(g.list.some(p => p.ai), false, 'Survival has no AI hunter');
+  run(g, CFG.prep + 0.1);
+  assert.equal(g.phase, 'playing');
+
+  const wood = g.map.survival!.resources.find(resource => resource.kind === 'wood')!;
+  put(solo, wood); run(g, 0.1);
+  assert.equal(solo.survivalInventory.wood, wood.amount, 'nearby wood is gathered');
+  const stone = g.map.survival!.resources.find(resource => resource.kind === 'stone')!;
+  put(solo, stone); run(g, 0.1);
+  assert.equal(solo.survivalInventory.stone, stone.amount, 'nearby stone is gathered');
+
+  put(solo, g.map.workshop.station);
+  solo.survivalInventory.wood = 3; solo.survivalInventory.stone = 2;
+  assert.equal(g.craft(solo.id, 'hatchet').ok, true, 'hatchet can be crafted at the camp bench');
+  assert.equal(solo.hatchet, true);
+  solo.survivalInventory.wood = 2; solo.survivalInventory.stone = 2;
+  assert.equal(g.craft(solo.id, 'spear').ok, true, 'hunting spear can be crafted at the camp bench');
+  assert.equal(solo.spear, true);
+
+  const deer = g.map.survival!.animals.find(animal => animal.kind === 'deer')!;
+  put(solo, deer); g.setInput(solo.id, { use: true }); run(g, 2.4); g.setInput(solo.id, { use: false });
+  assert.equal(solo.survivalInventory.meat, 2, 'spear improves the meat yield');
+  assert.equal(solo.survivalInventory.hide, 1, 'hunting yields hide for shelter building');
+
+  put(solo, g.map.survival!.buildSites.find(site => site.kind === 'campfire')!);
+  solo.survivalInventory.wood = 3; solo.survivalInventory.stone = 2;
+  assert.equal(g.build(solo.id, 'campfire').ok, true, 'campfire can be built at its blueprint');
+  solo.hunger = 10;
+  g.action(solo.id, 'eat-meat');
+  assert.equal(solo.hunger, 75, 'meat cooked near a campfire restores extra hunger');
+  assert.equal(g.build(solo.id, 'shelter').ok, false, 'building requires proximity to the matching blueprint');
+
+  const group = new Game();
+  const a = group.add('wildwood-a', 'A', 'runner'), b = group.add('wildwood-b', 'B', 'medic');
+  group.vote(a.id, 'wildwood'); group.vote(b.id, 'wildwood'); group.start();
+  assert.ok(group.list.every(player => player.role === 'survivor'), 'group Survival assigns every player the cooperative role');
+  console.log('survival: passed');
+}
+// workshop materials are shared pickups; crafting is survivor-only, nearby, and consumes ingredients once
+{
+  const g = new Game();
+  g.add('workshop-a', 'Workshop A', 'runner');
+  g.add('workshop-b', 'Workshop B', 'medic');
+  g.start(() => 0.5);
+  const survivor = g.list.find(p => p.role === 'survivor')!;
+  const hunter = g.list.find(p => p.role === 'hunter')!;
+  put(survivor, g.map.workshop.materials[0]);
+  run(g, 0.1);
+  assert.equal(survivor.materials.scrap, 1, 'survivor collects scrap in the workshop');
+  assert.equal(g.view(hunter.id).materials.length, 0, 'hunters do not see workshop materials');
+  put(survivor, g.map.workshop.station);
+  survivor.materials.scrap = 3;
+  assert.equal(g.craft(survivor.id, 'guard').ok, true, 'survivor crafts a guard during prep');
+  assert.equal(survivor.item, 'shield');
+  assert.equal(survivor.materials.scrap, 1, 'guard consumes two scrap');
+  assert.equal(g.craft(survivor.id, 'guard').ok, false, 'occupied defense slot rejects another guard');
+  survivor.item = '';
+  survivor.materials.cloth = 1;
+  assert.equal(g.craft(survivor.id, 'flare').ok, true, 'survivor crafts a signal flare');
+  assert.equal(survivor.flares, 2);
+  assert.equal(survivor.materials.scrap, 0);
+  assert.equal(survivor.materials.cloth, 0);
+  put(hunter, g.map.workshop.station);
+  assert.equal(g.craft(hunter.id, 'guard').ok, false, 'hunters cannot craft');
+  console.log('workshop: passed');
+}
 // prep gate: survivors cannot enter the house during prep, can enter once playing starts
 {
   const g = new Game();

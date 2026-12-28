@@ -34,6 +34,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   useEffect(() => { sound.current(view); }, [view]);
   const me = view.me;
   const hunter = me.role === 'hunter';
+  const survival = view.mode === 'survival';
   const spectator = me.status === 'out' || me.status === 'escaped';
 
   const [caption, setCaption] = useState('');
@@ -78,6 +79,15 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       if (set.current.voice) speak(promptLine(p, set.current.lang), 1.05, 1.04, set.current.lang);
     }
   }, [me.prompt]);
+  useEffect(() => {
+    let timer = 0;
+    const off = room.onMessage('craftResult', ({ message }: { ok: boolean; message: string }) => {
+      setToast(message);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setToast(''), 3200);
+    });
+    return () => { off(); clearTimeout(timer); };
+  }, [room]);
   useEffect(() => {
     const gensDone = view.gens.filter(x => x >= 1).length;
     const fuseDone = view.fuse >= 1;
@@ -274,7 +284,19 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const capturedMate = !hunter ? view.players.find(p => p.role === 'survivor' && p.status === 'captured' && p.pos) : undefined;
   let mission = '';
   let targetPt: { x: number; z: number; label: string } | null = null;
-  if (hunter) {
+  if (survival) {
+    mission = 'Forage, hunt, eat and build your camp!';
+    const candidates = [
+      ...view.survivalResources.map(([x, z, kind]) => ({ x, z, label: kind === 0 ? 'Wood' : kind === 1 ? 'Stone' : 'Berries' })),
+      ...view.wildlife.map(([x, z, kind]) => ({ x, z, label: kind === 0 ? 'Deer' : 'Boar' })),
+      ...view.buildSites.filter(site => site[3] === 0).map(([x, z, kind]) => ({ x, z, label: kind === 0 ? 'Campfire Blueprint' : kind === 1 ? 'Shelter Blueprint' : 'Garden Blueprint' })),
+    ];
+    let bestD = Infinity;
+    for (const candidate of candidates) {
+      const d = Math.hypot(candidate.x - me.x, candidate.z - me.z);
+      if (d < bestD) { bestD = d; targetPt = candidate; }
+    }
+  } else if (hunter) {
     mission = view.phase === 'prep' ? 'Wait for survivors to scatter' : view.open ? 'Guard the East Exit!' : 'Track & catch survivors';
     if (view.open) targetPt = { x: exitDoor.x, z: exitDoor.z, label: 'East Exit' };
   } else if (me.status === 'hidden') {
@@ -346,7 +368,9 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <div className="hud-pill">
           <strong className="clock">{view.phase === 'prep' ? `PREP ${view.time}s` : clock}</strong>
           <span className="sep" />
-          {!hunter ? (
+          {survival ? (
+            <span>❤️ {me.health} · Hunger {me.hunger}</span>
+          ) : !hunter ? (
             <span>{'❤️'.repeat(me.lives)}{'🖤'.repeat(Math.max(0, 3 - me.lives))} ({me.hits}/6)</span>
           ) : (
             <span>{view.players.filter(p => p.role === 'survivor' && !['out', 'escaped'].includes(p.status)).length} alive</span>
@@ -366,20 +390,37 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           </button>
           <button className="small menu-btn" onClick={openPause}>Menu</button>
           <button className="small map-btn" onClick={() => setShowMap(!showMap)}>Map</button>
-          <button className="small exit-btn" onClick={exitGame}>Exit</button>
+          <button className="small exit-btn" onClick={exitGame}>← Back</button>
         </div>
       </header>
 
       <aside className="hud-left">
         <div className="mission-card">
-          <span className="m-tag">{hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
+          <span className="m-tag">{survival ? 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
           <strong>{mission}</strong>
-          {!hunter && <span className="m-role">{charRoleTask(view.players.find(p => p.id === me.id)?.char ?? '')}</span>}
-          <div className="work-bar"><i style={{ width: `${view.workPct}%` }} /></div>
+          {!hunter && !survival && <span className="m-role">{charRoleTask(view.players.find(p => p.id === me.id)?.char ?? '')}</span>}
+          {survival
+            ? <div className="survival-bars"><span>Health {me.health}%</span><div className="work-bar"><i style={{ width: `${me.health}%` }} /></div><span>Hunger {me.hunger}%</span><div className="work-bar"><i style={{ width: `${me.hunger}%` }} /></div></div>
+            : <div className="work-bar"><i style={{ width: `${view.workPct}%` }} /></div>}
           {compass && <span className="m-compass">{compass}</span>}
-          {me.item && <span className="m-item">{me.item === 'stick' ? '🪵 Stick Ready (Blocks 1 hit)' : '🛡️ Shield Ready (Blocks 1 hit)'}</span>}
+          {!survival && me.item && <span className="m-item">{me.item === 'stick' ? '🪵 Stick Ready (Blocks 1 hit)' : '🛡️ Shield Ready (Blocks 1 hit)'}</span>}
+          {survival && <span className="m-item">Bag · {me.survivalInventory.wood} wood · {me.survivalInventory.stone} stone · {me.survivalInventory.berries} berries · {me.survivalInventory.meat} meat · {me.survivalInventory.hide} hide</span>}
+          {!hunter && !survival && <span className="m-item">Workshop · {me.materials.scrap} scrap / {me.materials.cloth} cloth</span>}
+          {survival && (
+            <div className="food-actions">
+              <button disabled={!me.survivalInventory.berries} onClick={() => room.send('action', 'eat-berries')}>Eat berries ({me.survivalInventory.berries})</button>
+              <button disabled={!me.survivalInventory.meat} onClick={() => room.send('action', 'eat-meat')}>Eat meat ({me.survivalInventory.meat})</button>
+            </div>
+          )}
         </div>
-        {hunter ? (
+        {survival ? (
+          <ul className="tasks">
+            <li>Tools <b>{me.hatchet ? 'Hatchet ' : ''}{me.spear ? 'Spear' : !me.hatchet ? 'None yet' : ''}</b></li>
+            <li>Campfire <b>{view.structures.some(s => s[2] === 0) ? 'Built' : 'Blueprint'}</b></li>
+            <li>Shelter <b>{view.structures.some(s => s[2] === 1) ? 'Built' : 'Blueprint'}</b></li>
+            <li>Garden <b>{view.structures.some(s => s[2] === 2) ? 'Built' : 'Blueprint'}</b></li>
+          </ul>
+        ) : hunter ? (
           <ul className="tasks">
             <li>Keys found <b>{Math.min(view.keyCount, 3)}/3</b></li>
             <li>Generators on <b>{view.gens.filter(x => x >= 1).length}/3</b></li>
@@ -434,7 +475,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               <strong>{view.time}</strong>
               <span>SECONDS</span>
             </div>
-            <p className="banner">{hunter ? 'Wait for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>
+            <p className="banner">{survival ? 'Plan your camp and explore the woods together!' : hunter ? 'Wait for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>
           </>
         )}
         {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}
@@ -442,7 +483,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {me.ability && <span className="badge">{ability} active · {me.abilityLeft}s</span>}
         {me.invuln && <span className="badge safe">Protected!</span>}
         {view.blackout && <p className="alert">BLACKOUT!</p>}
-        {view.frenzy && <p className="alert">{hunter ? 'FRENZY — Speed Boost!' : 'FINAL MINUTE — Hunter is faster!'}</p>}
+        {!survival && view.frenzy && <p className="alert">{hunter ? 'FRENZY — Speed Boost!' : 'FINAL MINUTE — Hunter is faster!'}</p>}
         {spectator && (
           <div className="spec-box">
             <span>Spectating {watched ? `${watched.name} (${watched.role})` : 'arena'}</span>
@@ -464,17 +505,65 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {me.progress > 0 && <div className="pbar"><i style={{ width: `${Math.round(me.progress * 100)}%` }} /></div>}
       </div>
 
+      {view.me.workshopOpen && (
+        <section className="workshop-panel" aria-label={survival ? 'Camp crafting bench' : 'Salvage workshop crafting'}>
+          {survival ? <>
+            <strong>Camp Crafting Bench</strong>
+            <span>Wood {me.survivalInventory.wood} · Stone {me.survivalInventory.stone}</span>
+            <button className="primary" disabled={me.hatchet || me.survivalInventory.wood < 2 || me.survivalInventory.stone < 1}
+              onClick={() => room.send('craft', 'hatchet')}>Craft Hatchet · 2 wood + 1 stone</button>
+            <button disabled={me.spear || me.survivalInventory.wood < 2 || me.survivalInventory.stone < 2}
+              onClick={() => room.send('craft', 'spear')}>Craft Hunting Spear · 2 wood + 2 stone</button>
+            <small>Hatchets gather extra wood. Spears make hunts faster and yield more meat.</small>
+          </> : <>
+            <strong>Salvage Workbench</strong>
+            <span>Scrap {me.materials.scrap} · Cloth {me.materials.cloth}</span>
+            <button className="primary" disabled={me.materials.scrap < 2 || !!me.item}
+              onClick={() => room.send('craft', 'guard')}>Scrap Guard · 2 scrap</button>
+            <button disabled={me.materials.scrap < 1 || me.materials.cloth < 1 || me.flares >= 2}
+              onClick={() => room.send('craft', 'flare')}>Signal Flare · 1 scrap + 1 cloth</button>
+            <small>Craft during prep or a match. Guards block one hit; flares stun nearby hunters.</small>
+          </>}
+        </section>
+      )}
+      {survival && view.me.buildSite && (
+        <section className="workshop-panel blueprint-panel" aria-label="Build structure">
+          <strong>{view.me.buildSite === 'campfire' ? 'Campfire' : view.me.buildSite === 'shelter' ? 'Shelter' : 'Garden'} Blueprint</strong>
+          {view.me.buildSite === 'campfire' && <>
+            <span>Cost: 3 wood · 2 stone</span>
+            <button className="primary" disabled={me.survivalInventory.wood < 3 || me.survivalInventory.stone < 2}
+              onClick={() => room.send('build', 'campfire')}>Build Campfire</button>
+          </>}
+          {view.me.buildSite === 'shelter' && <>
+            <span>Cost: 6 wood · 1 hide</span>
+            <button className="primary" disabled={me.survivalInventory.wood < 6 || me.survivalInventory.hide < 1}
+              onClick={() => room.send('build', 'shelter')}>Build Shelter</button>
+          </>}
+          {view.me.buildSite === 'garden' && <>
+            <span>Cost: 4 wood · 1 stone</span>
+            <button className="primary" disabled={me.survivalInventory.wood < 4 || me.survivalInventory.stone < 1}
+              onClick={() => room.send('build', 'garden')}>Plant Garden</button>
+          </>}
+          <small>Stay near your blueprint while the group builds.</small>
+        </section>
+      )}
+
       {!spectator && (
         <svg viewBox="-37 -25 69 50" className="radar" aria-label="Tactical Radar">
           <rect x="-37" y="-25" width="69" height="50" fill="#0d0b16cc" />
           <rect x="-36" y="-24" width="8" height="48" fill="#17241988" />
           {mapDef.walls.map((w, i) => <rect key={i} x={w.x - w.w / 2} y={w.z - w.d / 2} width={w.w} height={w.d} fill="#4b4368" />)}
-          <rect x={exitDoor.x - 0.5} y="-3" width="1" height="6" fill={view.open ? '#7ddf8a' : '#ff4d5a'} />
-          {!hunter && view.keys.map((k, i) => <circle key={'k' + i} cx={k[0]} cy={k[1]} r="0.55" fill="#ffd34d" />)}
+          {!survival && <rect x={exitDoor.x - 0.5} y="-3" width="1" height="6" fill={view.open ? '#7ddf8a' : '#ff4d5a'} />}
+          {!survival && !hunter && view.keys.map((k, i) => <circle key={'k' + i} cx={k[0]} cy={k[1]} r="0.55" fill="#ffd34d" />)}
           {mapDef.generators.map((g, i) => <circle key={'g' + i} cx={g.x} cy={g.z} r="0.7" fill={view.gens[i] >= 1 ? '#7ddf8a' : '#ff9f43'} />)}
-          {!hunter && view.fuse < 1 && <rect x={mapDef.fuseBox.x - 0.6} y={mapDef.fuseBox.z - 0.6} width="1.2" height="1.2" fill="#ff6b76" />}
-          {!hunter && view.totem < 1 && <circle cx={mapDef.totem.x} cy={mapDef.totem.z} r="0.7" fill="#c837ff" />}
-          {!hunter && !view.evidence && <rect x={mapDef.evidence.x - 0.5} y={mapDef.evidence.z - 0.5} width="1" height="1" fill="#4de8ff" />}
+          {!survival && !hunter && view.fuse < 1 && <rect x={mapDef.fuseBox.x - 0.6} y={mapDef.fuseBox.z - 0.6} width="1.2" height="1.2" fill="#ff6b76" />}
+          {!survival && !hunter && view.totem < 1 && <circle cx={mapDef.totem.x} cy={mapDef.totem.z} r="0.7" fill="#c837ff" />}
+          {!survival && !hunter && !view.evidence && <rect x={mapDef.evidence.x - 0.5} y={mapDef.evidence.z - 0.5} width="1" height="1" fill="#4de8ff" />}
+          {!hunter && <rect x={mapDef.workshop.station.x - 0.5} y={mapDef.workshop.station.z - 0.5} width="1" height="1" fill="#7ddf8a" />}
+          {survival && view.survivalResources.map((resource, i) => <circle key={'sr' + i} cx={resource[0]} cy={resource[1]} r="0.35" fill={resource[2] === 0 ? '#a97949' : resource[2] === 1 ? '#b7c1bd' : '#e55370'} />)}
+          {survival && view.wildlife.map((animal, i) => <circle key={'animal' + i} cx={animal[0]} cy={animal[1]} r="0.45" fill={animal[2] === 0 ? '#9b6b3b' : '#51483e'} />)}
+          {survival && view.buildSites.map((site, i) => <rect key={'site' + i} x={site[0] - 0.5} y={site[1] - 0.5} width="1" height="1" fill={site[3] ? '#7ddf8a' : '#52614f'} stroke="#bcefc5" strokeWidth=".15" />)}
+          {!hunter && view.materials.map((material, i) => <circle key={'mat' + i} cx={material[0]} cy={material[1]} r="0.35" fill={material[2] === 0 ? '#b9a777' : '#55c6e8'} />)}
           {view.players.filter(p => p.id !== me.id && p.pos && (hunter ? p.role === 'hunter' : p.role === 'survivor')).map(p => (
             <circle key={p.id} cx={p.pos![0]} cy={p.pos![1]} r="0.7" fill={p.status === 'captured' ? '#ff4d5a' : '#7ddf8a'} />
           ))}
@@ -493,7 +582,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             <div className={`slot ${me.ability ? 'on' : me.cooldown ? 'cd' : ''}`}>
               <kbd>Q</kbd><span>{me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability}</span>
             </div>
-            {!hunter && (
+            {!hunter && !survival && (
               <div className={`slot ${me.flares > 0 ? 'on' : 'cd'}`}>
                 <kbd>F</kbd><span>{me.flares > 0 ? `Flash Stun (${me.flares})` : 'No Flash'}</span>
               </div>
@@ -514,7 +603,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {button('sprint', 'Run Fast', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
         {button('jump', 'Jump', () => tap.current.jump())}
         {button('ability', me.ability ? `${me.abilityLeft}s` : me.cooldown ? `${me.cooldown}s` : ability, () => tap.current.useAbility(), undefined, me.ability ? 'ready' : '')}
-        {!hunter && button('flare', me.flares > 0 ? 'Flash Stun' : '0', () => tap.current.popFlare(), undefined, me.flares > 0 ? 'ready' : '')}
+        {!hunter && !survival && button('flare', me.flares > 0 ? 'Flash Stun' : '0', () => tap.current.popFlare(), undefined, me.flares > 0 ? 'ready' : '')}
         {hunter && button('trap', me.trapCd ? `${me.trapCd}s` : `Trap (${me.trapsLeft})`, () => tap.current.setTrap())}
       </>}
 

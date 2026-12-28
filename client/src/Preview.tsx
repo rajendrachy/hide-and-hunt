@@ -2,7 +2,14 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { buildCharacter, animate } from './characters';
 
-export type Figure = { role: 'survivor' | 'hunter'; id: string };
+export type Figure = {
+  role: 'survivor' | 'hunter';
+  id: string;
+  outfit?: string;
+  effect?: string;
+  pose?: string;
+  victory?: boolean;
+};
 
 /** Interactive 3D character showcase stage with pedestal and studio horror lighting. */
 export default function Preview({ figures, height = 240, interactive = false }: { figures: Figure[]; height?: number; interactive?: boolean }) {
@@ -54,7 +61,7 @@ export default function Preview({ figures, height = 240, interactive = false }: 
         shown = sig;
         rigs.forEach(r => scene.remove(r.root));
         rigs = list.current.map((f, i, all) => {
-          const r = buildCharacter(f.role, f.id);
+          const r = buildCharacter(f.role, f.id, f.outfit, f.effect);
           const spread = all.length > 1 ? 1.08 : 0;
           r.root.position.set((i - (all.length - 1) / 2) * -spread, 0, f.role === 'hunter' && all.length > 1 ? 0.55 : 0);
           scene.add(r.root);
@@ -74,7 +81,8 @@ export default function Preview({ figures, height = 240, interactive = false }: 
       }
 
       rigs.forEach((r, i) => {
-        animate(r, dt, 0, { hunter: list.current[i]?.role === 'hunter' });
+        const figure = list.current[i];
+        animate(r, dt, 0, { hunter: figure?.role === 'hunter', pose: figure?.victory ? figure.pose : undefined });
         r.root.rotation.y = spin.current.angle + Math.sin(now / 1500 + i) * 0.35;
       });
       renderer.render(scene, camera);

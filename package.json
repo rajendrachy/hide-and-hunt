@@ -12,7 +12,7 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "typecheck": "tsc --noEmit",
-    "test": "tsx test/rules.ts && tsx test/network.ts"
+    "test": "tsx test/rules.ts && tsx test/cosmetics.ts && tsx test/network.ts"
   },
   "dependencies": {
     "@colyseus/core": "^0.16.26",

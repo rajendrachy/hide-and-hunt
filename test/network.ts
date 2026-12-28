@@ -35,8 +35,25 @@ try {
   const me = await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${regData.token}` } });
   assert.equal(me.status, 200);
   assert.equal((await me.json() as any).uid, regData.uid);
+  const guestCosmetic = await fetch(`${base}/api/cosmetics`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid: regData.uid, id: 'outfit_ember', action: 'buy' }),
+  });
+  assert.equal(guestCosmetic.status, 401, 'guest request cannot modify an account profile');
+  const unaffordableCosmetic = await fetch(`${base}/api/cosmetics`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${regData.token}` },
+    body: JSON.stringify({ uid: 'ignored', id: 'outfit_ember', action: 'buy' }),
+  });
+  assert.equal(unaffordableCosmetic.status, 400, 'server checks coin balance before purchase');
 
   const client = new Client(`ws://localhost:${port}`);
+  const accountRoom = watch(await client.create('hide', { private: true, name: 'Account', uid: regData.uid, token: regData.token }));
+  await wait(300);
+  assert.equal(views.get(accountRoom).me.cosmetics.outfit, 'outfit_classic', 'authenticated account loadout reaches the match');
+  await accountRoom.leave();
+  await assert.rejects(client.create('hide', { private: true, name: 'Spoof', uid: regData.uid }), 'account UID alone cannot join as that account');
   const host = watch(await client.create('hide', { private: true, name: 'Host' }));
   assert.match(host.roomId, /^[A-Z2-9]{5}$/);
   const others: Room[] = [];

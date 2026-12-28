@@ -3,6 +3,9 @@ import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
 import { CHARS, HUNTERS, LANGS, Lang, charIntro } from '../../shared/chars';
 import { MAPS, MAP_IDS } from '../../shared/map';
+import type { GameMode } from '../../shared/map';
+import { COSMETICS, DEFAULT_LOADOUT } from '../../shared/cosmetics';
+import type { CosmeticItem, CosmeticSlot } from '../../shared/cosmetics';
 import Preview from './Preview';
 import MapArt from './MapArt';
 import { speak } from './voice';
@@ -13,6 +16,7 @@ import { load, save, defaultLayout, Settings, Quality } from './settings';
 import { VoiceChat } from './rtc';
 
 type Snapshot = View & { host: string; priv?: boolean; locked?: boolean };
+type Panel = '' | 'settings' | 'install' | 'profile' | 'friends' | 'characters' | 'help' | 'shop';
 const stored = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 const lowMemory = ((navigator as any).deviceMemory ?? 4) < 4;
@@ -28,7 +32,14 @@ export default function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [lost, setLost] = useState(false);
-  const [panel, setPanel] = useState<'' | 'settings' | 'install' | 'profile' | 'friends' | 'characters' | 'help'>('');
+  const [panel, setPanel] = useState<Panel>('');
+  const [panelHistory, setPanelHistory] = useState<Panel[]>([]);
+  const openPanel = (next: Panel) => { setPanelHistory(history => [...history, panel]); setPanel(next); };
+  const backPanel = () => {
+    setPanel(panelHistory[panelHistory.length - 1] ?? '');
+    setPanelHistory(history => history.slice(0, -1));
+  };
+  const clearPanels = () => { setPanel(''); setPanelHistory([]); };
   const [editing, setEditing] = useState(false);
   const [settings, setS] = useState(load);
   const setSettings = (s: Settings) => { setS(s); save(s); };
@@ -41,6 +52,7 @@ export default function App() {
   const leaving = useRef(false);
   const [hunter, setHunterId] = useState(() => stored('hh-hunter', 'warden'));
   const [tab, setTab] = useState<'survivor' | 'hunter'>('survivor');
+  const [mapCategory, setMapCategory] = useState<GameMode>('ghost');
   const [micOn, setMicOn] = useState(false);
   const rtc = useRef<VoiceChat | null>(null);
   const [auth, setAuth] = useState<AuthUser | null>(loadAuth);
@@ -48,6 +60,9 @@ export default function App() {
   const [authUser, setAuthUser] = useState('');
   const [authPass, setAuthPass] = useState('');
   const [authErr, setAuthErr] = useState('');
+  const [shopSlot, setShopSlot] = useState<CosmeticSlot>('outfit');
+  const [shopPreviewId, setShopPreviewId] = useState('');
+  const [shopError, setShopError] = useState('');
   const activeUid = auth?.uid ?? uid;
 
   useEffect(() => { const c = new URLSearchParams(location.search).get('room'); if (c) setCode(c.toUpperCase().slice(0, 5)); }, []);
@@ -56,7 +71,18 @@ export default function App() {
     addEventListener('beforeinstallprompt', f);
     return () => removeEventListener('beforeinstallprompt', f);
   }, []);
-  useEffect(() => { if (!room && auth) fetch(profileUrlFor(activeUid)).then(r => r.json()).then(setXp).catch(() => {}); }, [room, auth, activeUid]);
+  useEffect(() => {
+    if (room) return;
+    let active = true;
+    fetch(profileUrlFor(activeUid))
+      .then(async r => {
+        if (!r.ok) throw new Error('Profile request failed.');
+        return r.json() as Promise<Profile>;
+      })
+      .then(profile => { if (active) setXp(profile); })
+      .catch(() => { if (active) setError('Could not load player profile.'); });
+    return () => { active = false; };
+  }, [room, activeUid]);
   useEffect(() => { if (view?.phase && view.phase !== 'results') setError(''); }, [view?.phase]);
   useEffect(() => {
     if (!view || !rtc.current) return;
@@ -73,7 +99,7 @@ export default function App() {
     rtc.current?.dispose();
     rtc.current = new VoiceChat(r, msg => setError(msg));
     setMicOn(false);
-    remember(r); setRoom(r); setError(''); setLost(false); setPanel('');
+    remember(r); setRoom(r); setError(''); setLost(false); clearPanels();
     r.onMessage('say', () => {});
     r.onMessage('s', (v: Snapshot) => {
       if (activeRoom.current !== r) return;
@@ -105,7 +131,7 @@ export default function App() {
   function reset(message = '') {
     activeRoom.current = null;
     rtc.current?.dispose(); rtc.current = null; setMicOn(false);
-    remember(null); setRoom(null); setView(null); viewRef.current = null; setLost(false); setPanel(''); setEditing(false); setError(message);
+    remember(null); setRoom(null); setView(null); viewRef.current = null; setLost(false); clearPanels(); setEditing(false); setError(message);
   }
   const toggleMic = async () => {
     if (!rtc.current) return;
@@ -144,8 +170,27 @@ export default function App() {
     saveAuth(g); setAuth(g); setAuthErr('');
   };
   const logout = () => {
-    saveAuth(null); setAuth(null); setPanel(''); setXp(null);
+    saveAuth(null); setAuth(null); clearPanels(); setXp(null);
   };
+  async function changeCosmetic(item: CosmeticItem, action: 'buy' | 'equip') {
+    if (busy) return;
+    setBusy(true); setShopError('');
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (auth?.token) headers.Authorization = `Bearer ${auth.token}`;
+      const response = await fetch(`${apiBase}/api/cosmetics`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ uid: activeUid, id: item.id, action }),
+      });
+      const data = await response.json() as Profile | { error?: string };
+      if (!response.ok) { setShopError(('error' in data && data.error) || 'Could not update this cosmetic.'); return; }
+      if (!('cosmetics' in data)) throw new Error('The server returned an invalid player profile.');
+      setXp(data);
+    } catch (error) {
+      setShopError(error instanceof Error ? error.message : 'Could not reach the server.');
+    } finally { setBusy(false); }
+  }
 
   async function connect(kind: 'solo' | 'quick' | 'create' | 'join') {
     if (busy) return;
@@ -157,13 +202,12 @@ export default function App() {
     }
     const playerName = auth && !auth.guest ? auth.username : (name.trim() || 'Player');
     keep('hh-name', playerName);
-    const opts = { name: playerName, char, hunter, uid: activeUid };
+    const opts = { name: playerName, char, hunter, uid: activeUid, token: auth?.token ?? '' };
     try {
       const joined = kind === 'quick' ? await client.joinOrCreate('hide', opts)
         : (kind === 'create' || kind === 'solo') ? await client.create('hide', { ...opts, private: true })
         : await client.joinById(code.trim().toUpperCase(), opts);
       attach(joined);
-      if (kind === 'solo') joined.send('start');
     } catch (e: any) {
       setError(kind === 'join' ? 'Could not join. Check the code, or the room is full or already playing.' : `Could not connect to the server. ${e?.message ?? ''}`);
     } finally { setBusy(false); }
@@ -182,6 +226,8 @@ export default function App() {
   const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
   const myChar = CHARS.find(c => c.id === char) ?? CHARS[0];
   const myHunter = HUNTERS.find(h => h.id === hunter) ?? HUNTERS[0];
+  const loadout = xp?.cosmetics?.equipped ?? DEFAULT_LOADOUT;
+  const previewCosmetic = COSMETICS.find(item => item.id === (shopPreviewId || loadout[shopSlot]));
 
   const charGrid = (
     <div className="chars">
@@ -203,7 +249,7 @@ export default function App() {
   );
 
   const characters = <>
-    <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter }]} height={240} />
+    <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter, outfit: loadout.outfit, effect: loadout.effect, pose: loadout.pose }]} height={240} />
     <div className="tabs">
       <button className={tab === 'survivor' ? 'on' : ''} onClick={() => setTab('survivor')}>Survivor</button>
       <button className={tab === 'hunter' ? 'on' : ''} onClick={() => setTab('hunter')}>Hunter</button>
@@ -241,10 +287,58 @@ export default function App() {
         </select>
       </label>
       <button onClick={() => setSettings({ ...settings, sound: !settings.sound })}>Sound effects: {settings.sound ? 'On' : 'Off'}</button>
-      {inMatch && <button onClick={() => { setEditing(true); setPanel(''); }}>Customize touch buttons</button>}
+      {inMatch && <button onClick={() => { setEditing(true); backPanel(); }}>Customize touch buttons</button>}
       <button onClick={() => setSettings({ ...settings, layout: defaultLayout() })}>Reset touch positions</button>
       {room && <button className="danger-btn" onClick={leave}>Leave match</button>}
-      <button className="primary" onClick={() => setPanel('')}>Close</button>
+      <button className="back-btn" onClick={backPanel}>← Back</button>
+    </div></div>
+  );
+  const cosmeticPanel = panel === 'shop' && (
+    <div className="modal wide"><div className="cosmetic-shop">
+      <button className="back-btn" onClick={backPanel}>← Back</button>
+      <div className="shop-heading">
+        <div><h2>Cosmetics Shop</h2><p className="sub">Unlock looks with coins earned from matches.</p></div>
+        <span className="tag">{xp?.coins ?? 0} COINS</span>
+      </div>
+      <Preview
+        interactive
+        figures={[{
+          role: tab,
+          id: tab === 'survivor' ? char : hunter,
+          outfit: previewCosmetic?.slot === 'outfit' ? previewCosmetic.id : loadout.outfit,
+          effect: previewCosmetic?.slot === 'effect' ? previewCosmetic.id : loadout.effect,
+          pose: previewCosmetic?.slot === 'pose' ? previewCosmetic.id : loadout.pose,
+          victory: shopSlot === 'pose',
+        }]}
+        height={220}
+      />
+      <div className="tabs compact">
+        {(['outfit', 'effect', 'pose'] as const).map(slot => (
+          <button key={slot} className={shopSlot === slot ? 'on' : ''} onClick={() => { setShopSlot(slot); setShopPreviewId(loadout[slot]); }}>
+            {slot === 'outfit' ? 'Outfits' : slot === 'effect' ? 'Effects' : 'Victory Poses'}
+          </button>
+        ))}
+      </div>
+      <div className="cosmetic-grid">
+        {COSMETICS.filter(item => item.slot === shopSlot).map(item => {
+          const owned = xp?.cosmetics?.owned.includes(item.id) ?? item.price === 0;
+          const equipped = loadout[shopSlot] === item.id;
+          return (
+            <article key={item.id} className="cosmetic-item">
+              <div><strong>{item.name}</strong><p>{item.description}</p></div>
+              <span className="cosmetic-price">{item.price === 0 ? 'FREE' : `${item.price} coins`}</span>
+              <button className={previewCosmetic?.id === item.id ? 'on' : ''} onClick={() => setShopPreviewId(item.id)}>Preview</button>
+              {equipped ? <button disabled>Equipped</button>
+                : owned ? <button onClick={() => changeCosmetic(item, 'equip')} disabled={busy}>Equip</button>
+                  : <button className="primary" onClick={() => changeCosmetic(item, 'buy')} disabled={busy || (xp?.coins ?? 0) < item.price}>
+                    {busy ? 'Please wait…' : `Unlock · ${item.price}`}
+                  </button>}
+            </article>
+          );
+        })}
+      </div>
+      {shopError && <p className="error">{shopError}</p>}
+      <button className="primary" onClick={() => { backPanel(); setShopError(''); }}>Done</button>
     </div></div>
   );
 
@@ -259,7 +353,7 @@ export default function App() {
   };
   const triggerInstall = async () => {
     setInstallPop(false);
-    if (installer) { installer.prompt(); await installer.userChoice; setInstaller(null); } else setPanel('install');
+    if (installer) { installer.prompt(); await installer.userChoice; setInstaller(null); } else openPanel('install');
   };
 
   let screen;
@@ -318,7 +412,7 @@ export default function App() {
           </div>
           {!panel && (
             <div className="stage-view">
-              <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter }]} height={330} />
+              <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter, outfit: loadout.outfit, effect: loadout.effect, pose: loadout.pose }]} height={330} />
             </div>
           )}
           <div className="stage-bio">
@@ -357,7 +451,7 @@ export default function App() {
           </div>
 
           <button className="primary big-cta" disabled={busy} onClick={() => connect('solo')}>
-            {busy ? 'Connecting…' : 'Play Solo (vs AI Hunter)'}
+            {busy ? 'Connecting…' : 'Play Solo · Choose Mode'}
           </button>
           <button disabled={busy} onClick={() => connect('quick')}>
             Play Quick Match (Online)
@@ -374,13 +468,14 @@ export default function App() {
           {error && <p className="error">{error}</p>}
 
           <div className="nav-grid">
-            <button onClick={() => setPanel('characters')}>Characters</button>
-            <button onClick={() => setPanel('friends')}>Friends</button>
-            <button onClick={() => setPanel('profile')}>Profile</button>
-            <button onClick={() => setPanel('settings')}>Settings</button>
+            <button onClick={() => openPanel('characters')}>Characters</button>
+            <button onClick={() => openPanel('friends')}>Friends</button>
+            <button onClick={() => openPanel('profile')}>Profile</button>
+            <button onClick={() => { setShopError(''); openPanel('shop'); }}>Cosmetics Shop</button>
+            <button onClick={() => openPanel('settings')}>Settings</button>
           </div>
           <div className="nav-foot">
-            <button onClick={() => setPanel('help')}>How to play &amp; Controls</button>
+            <button onClick={() => openPanel('help')}>How to play &amp; Controls</button>
             {!standalone && !isMobile && <button onClick={triggerInstall}>Install App</button>}
           </div>
           {!standalone && isMobile && (
@@ -405,7 +500,7 @@ export default function App() {
 
           {!panel && (
             <div className="stage-view">
-              <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter }]} height={330} />
+              <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter, outfit: loadout.outfit, effect: loadout.effect, pose: loadout.pose }]} height={330} />
             </div>
           )}
 
@@ -430,7 +525,7 @@ export default function App() {
               </>
             )}
           </div>
-          <button className="ghost-btn" onClick={() => setPanel('characters')}>Change {tab === 'survivor' ? 'Survivor' : 'Hunter'}</button>
+          <button className="ghost-btn" onClick={() => openPanel('characters')}>Change {tab === 'survivor' ? 'Survivor' : 'Hunter'}</button>
         </section>
       </main>
     );
@@ -438,6 +533,7 @@ export default function App() {
     const mine = view.players.find(p => p.id === view.me.id)!;
     const isHost = view.host === view.me.id;
     const solo = view.players.length === 1;
+    const survivalVote = MAPS[mine.vote].mode === 'survival';
     const allReady = view.players.length >= 1 && view.players.every(p => p.id === view.host || (p.ready && p.connected));
     screen = (
       <main className="shell lobby">
@@ -446,7 +542,9 @@ export default function App() {
             <div>
               <span className="tag">{isHost ? 'YOU ARE ROOM ADMIN' : 'ROOM LOBBY'} · {view.priv ? 'PRIVATE (CODE ONLY)' : 'PUBLIC (QUICK MATCH)'}{view.locked ? ' · 🔒 LOCKED' : ''}</span>
               <h1 className="code">{room.roomId}</h1>
-              <p className="sub">{view.players.length}/10 players · {solo ? 'Solo vs AI Hunter (or wait for friends)' : `${view.players.length >= 6 ? '2 Hunters' : '1 Hunter'} · Random roles on start`}</p>
+              <p className="sub">{view.players.length}/10 players · {survivalVote
+                ? 'Co-op Survival · gather, hunt, craft and build'
+                : solo ? 'Solo vs AI Hunter (or wait for friends)' : `${view.players.length >= 6 ? '2 Hunters' : '1 Hunter'} · Random roles on start`}</p>
             </div>
             <button className="primary" onClick={invite}>Invite Friends</button>
           </div>
@@ -475,7 +573,7 @@ export default function App() {
           <div className="lobby-actions">
             {isHost
               ? <button className={`primary big-cta ${!allReady ? 'blink-wait' : ''}`} disabled={!allReady} onClick={() => room.send('start')}>
-                  {solo ? 'Start Solo (vs AI Hunter)' : allReady ? 'Start Match' : 'Waiting for Ready…'}
+                  {solo ? survivalVote ? 'Start Survival Solo' : 'Start Solo (vs AI Hunter)' : allReady ? 'Start Match' : 'Waiting for Ready…'}
                 </button>
               : <button className={`primary big-cta ${!mine.ready ? 'blink-ready' : ''}`} onClick={() => room.send('ready', !mine.ready)}>
                   {mine.ready ? '✓ Ready (Cancel)' : 'Ready Up!'}
@@ -484,19 +582,30 @@ export default function App() {
               <button className={`mic-btn ${micOn ? 'on' : ''}`} onClick={toggleMic}>{micOn ? '🎙️ Mic: ON' : '🔇 Mic: OFF'}</button>
               {isHost
                 ? <button onClick={() => room.send('toggleLock')}>{view.locked ? '🔓 Unlock Room' : '🔒 Lock Room'}</button>
-                : <button onClick={() => setPanel('settings')}>Settings</button>}
+                : <button onClick={() => openPanel('settings')}>Settings</button>}
             </div>
             <div className="split-actions">
-              {isHost && <button onClick={() => setPanel('settings')}>Settings</button>}
-              <button className="danger-btn" onClick={leave}>Leave Room</button>
+              {isHost && <button onClick={() => openPanel('settings')}>Settings</button>}
+              <button className="danger-btn" onClick={leave}>← Back to Main Menu</button>
             </div>
           </div>
         </section>
 
         <section className="stage-card">
-          <h2>Vote for Map</h2>
+          <h2>Choose Game Mode &amp; Map</h2>
+          <div className="tabs compact map-categories">
+            <button className={mapCategory === 'ghost' ? 'on' : ''} onClick={() => setMapCategory('ghost')}>
+              Ghost Hunt · {MAP_IDS.filter(id => (MAPS[id].mode ?? 'ghost') === 'ghost').length} maps
+            </button>
+            <button className={mapCategory === 'survival' ? 'on' : ''} onClick={() => setMapCategory('survival')}>
+              Survival · {MAP_IDS.filter(id => MAPS[id].mode === 'survival').length} map
+            </button>
+          </div>
+          <p className="sub">{mapCategory === 'ghost'
+            ? 'Hide from the hunter, complete objectives and escape.'
+            : 'Play alone or as a group: forage, hunt wildlife, eat, craft tools and build a camp.'}</p>
           <div className="maps">
-            {MAP_IDS.map(id => (
+            {MAP_IDS.filter(id => (MAPS[id].mode ?? 'ghost') === mapCategory).map(id => (
               <button key={id} className={mine.vote === id ? 'on' : ''} onClick={() => room.send('vote', id)}>
                 <MapArt id={id} />
                 <div className="map-meta">
@@ -521,14 +630,18 @@ export default function App() {
       <main className="shell results">
         <section className="panel-card">
           <span className={`tag ${won ? 'win' : 'lose'}`}>{won ? 'VICTORY' : 'DEFEAT'}</span>
-          <h1 className="title">{view.winner === 'hunters' ? 'The Hunt Is Over' : 'Survivors Escaped'}</h1>
+          <h1 className="title">{view.mode === 'survival'
+            ? view.winner === 'survivors' ? 'Camp Survived' : 'Lost in Wildwood'
+            : view.winner === 'hunters' ? 'The Hunt Is Over' : 'Survivors Escaped'}</h1>
           <p className="sub">+{view.me.reward} XP · +{Math.floor(view.me.reward / 5)} coins earned{mvp ? ` · 🏆 MVP: ${mvp.name}` : ''}</p>
 
           <ul className="roster">
             {view.players.map(p => (
               <li key={p.id}>
                 <span>{p.name}</span>
-                <em>{p.role === 'hunter' ? `Hunter · ${p.caught} caught` : `${p.status === 'escaped' ? 'Escaped' : 'Caught'} · ${p.repaired} repairs · ${p.rescued} rescues`}</em>
+                <em>{view.mode === 'survival'
+                  ? p.status === 'out' ? 'Lost in the wilderness' : 'Survived the wilderness'
+                  : p.role === 'hunter' ? `Hunter · ${p.caught} caught` : `${p.status === 'escaped' ? 'Escaped' : 'Caught'} · ${p.repaired} repairs · ${p.rescued} rescues`}</em>
               </li>
             ))}
           </ul>
@@ -537,43 +650,60 @@ export default function App() {
             {view.me.rematch ? `Rematch Ready (${rematches}/${connected.length})` : `Rematch (${rematches}/${connected.length})`}
           </button>
           <p className="sub">{error} Returning to lobby in {view.time}s…</p>
-          <button onClick={leave}>Main Menu</button>
+          <button onClick={leave}>← Back to Main Menu</button>
         </section>
 
         <section className="stage-card">
           <span className="tag">MATCH WINNERS</span>
-          <Preview interactive figures={view.players.filter(p => (p.role === 'hunter') === (view.winner === 'hunters')).slice(0, 3).map(p => ({ role: p.role, id: p.role === 'hunter' ? p.hunter : p.char }))} height={330} />
+          <Preview interactive figures={view.players.filter(p => (p.role === 'hunter') === (view.winner === 'hunters')).slice(0, 3).map(p => ({
+            role: p.role,
+            id: p.role === 'hunter' ? p.hunter : p.char,
+            outfit: p.cosmetics.outfit,
+            effect: p.cosmetics.effect,
+            pose: p.cosmetics.pose,
+            victory: true,
+          }))} height={330} />
         </section>
       </main>
     );
   } else {
     screen = <GameScreen key={`${room.roomId}:${room.sessionId}`} room={room} view={view} viewRef={viewRef} settings={settings} setSettings={setSettings}
-      editing={editing} doneEditing={() => setEditing(false)} onPause={() => setPanel('settings')} onExit={leave} micOn={micOn} toggleMic={toggleMic} />;
+      editing={editing} doneEditing={() => setEditing(false)} onPause={() => openPanel('settings')} onExit={leave} micOn={micOn} toggleMic={toggleMic} />;
   }
 
   return <>
     {screen}
     {settingsPanel}
-    {!room && panel === 'characters' && <div className="modal wide"><div><h2>Characters &amp; Hunters</h2>{characters}<button className="primary" onClick={() => setPanel('')}>Done</button></div></div>}
+    {cosmeticPanel}
+    {!room && panel === 'characters' && <div className="modal wide"><div>
+      <button className="back-btn" onClick={backPanel}>← Back</button><h2>Characters &amp; Hunters</h2>{characters}
+      <button className="primary" onClick={backPanel}>Done</button></div></div>}
     {panel === 'friends' && <div className="modal"><div><h2>Play with Friends</h2>
+      <button className="back-btn" onClick={backPanel}>← Back</button>
       <p>Click <b>Create Private Room</b>, then share the <b>Invite</b> link or 5-letter room code with your friends.</p>
-      <button className="primary" onClick={() => { setPanel(''); connect('create'); }}>Create Private Room</button>
-      <button onClick={() => setPanel('')}>Close</button></div></div>}
-    {panel === 'profile' && <div className="modal"><div><h2>{auth?.guest ? (name || 'Guest') : `@${auth?.username}`}</h2>
+      <button className="primary" onClick={() => { clearPanels(); connect('create'); }}>Create Private Room</button>
+      <button onClick={backPanel}>Close</button></div></div>}
+    {panel === 'profile' && <div className="modal"><div>
+      <button className="back-btn" onClick={backPanel}>← Back</button><h2>{auth?.guest ? (name || 'Guest') : `@${auth?.username}`}</h2>
       <p>Level {level} · {xpVal} XP · {xp?.coins ?? 0} coins<br />{xp?.wins ?? 0} wins in {xp?.matches ?? 0} matches ({xp?.matches ? Math.round(((xp?.wins ?? 0) / xp.matches) * 100) : 0}%)</p>
       <div className="xpbar"><i style={{ width: `${levelPct}%` }} /></div>
       <ul className="roster">{xp?.history?.map(h => <li key={h.at}><span>{h.role} · {h.won ? 'won' : 'lost'}</span><em>+{h.xp} XP</em></li>)}</ul>
+      <button onClick={() => { setShopError(''); openPanel('shop'); }}>Cosmetics Shop</button>
       <button className="danger-btn" onClick={logout}>{auth?.guest ? 'Create Account / Sign In' : 'Log Out'}</button>
-      <button className="primary" onClick={() => setPanel('')}>Close</button></div></div>}
-    {panel === 'help' && <div className="modal"><div><h2>How to Play</h2>
+      <button className="primary" onClick={backPanel}>Close</button></div></div>}
+    {panel === 'help' && <div className="modal"><div>
+      <button className="back-btn" onClick={backPanel}>← Back</button><h2>How to Play</h2>
       <p><b>Survivors:</b> Find 3 keys and repair 3 generators (hold Use while standing still), then escape through the east door. Rescue captured teammates before the timer runs out—a 3rd capture is final.</p>
       <p><b>Hunters:</b> Catch survivors, search wardrobes, set up to 3 traps, and use Sense to reveal active survivors. Final minute triggers Frenzy speed!</p>
+      <p><b>Workshop:</b> Find the green-marked Salvage Workbench in the west yard. Gather scrap and cloth, then craft a Scrap Guard (blocks one hit) or Signal Flare (stuns a nearby hunter). You can craft during prep or a match.</p>
+      <p><b>Survival mode:</b> Forage for wood, stone and berries, hunt deer and boar for meat and hide, and eat to keep your hunger up. Craft a hatchet or spear, then build a campfire, shelter or garden with your group—or play alone.</p>
       <p><b>Desktop:</b> WASD move · Click view to look (or drag / ← →) · Shift sprint · Space jump · E use · Q ability · T trap.</p>
       <p><b>Mobile:</b> Left stick move · Drag screen look · Tap buttons (moveable in Settings).</p>
-      <button className="primary" onClick={() => setPanel('')}>Got it</button></div></div>}
-    {panel === 'install' && <div className="modal"><div><h2>Install on your phone</h2>
+      <button className="primary" onClick={backPanel}>Got it</button></div></div>}
+    {panel === 'install' && <div className="modal"><div>
+      <button className="back-btn" onClick={backPanel}>← Back</button><h2>Install on your phone</h2>
       <p>Open this page in Chrome, tap the ⋮ menu, then choose “Add to Home screen” or “Install app”.</p>
-      <button className="primary" onClick={() => setPanel('')}>Got it</button></div></div>}
+      <button className="primary" onClick={backPanel}>Got it</button></div></div>}
     {installPop && !standalone && !room && !panel && (
       <div className="modal" onClick={dismissInstallPop}>
         <div className="install-pop" onClick={e => e.stopPropagation()}>

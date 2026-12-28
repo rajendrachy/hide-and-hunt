@@ -1,6 +1,7 @@
 /** Articulated 3D characters and hunters built from procedural geometry with 2-joint limb animation. */
 import * as THREE from 'three';
 import { CHARS, HUNTERS } from '../../shared/chars';
+import { COSMETICS } from '../../shared/cosmetics';
 
 const geos = new Map<string, THREE.BufferGeometry>();
 const mats = new Map<string, THREE.Material>();
@@ -43,19 +44,23 @@ export type Rig = {
   head: THREE.Group;
   legs: { hip: THREE.Group; knee: THREE.Group }[];
   arms: { shoulder: THREE.Group; elbow: THREE.Group }[];
+  effectRing?: THREE.Mesh;
+  effectOrbs: THREE.Object3D[];
   pony?: THREE.Object3D;
   phase: number;
 };
 
 /** Characters face -z. */
-export function buildCharacter(role: 'survivor' | 'hunter', id: string): Rig {
+export function buildCharacter(role: 'survivor' | 'hunter', id: string, outfitId = 'outfit_classic', effectId = 'effect_none'): Rig {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
   const h = role === 'hunter' ? HUNTERS.find(x => x.id === id) ?? HUNTERS[0] : null;
   const c = CHARS.find(x => x.id === id) ?? CHARS[0];
-  const l = h ? { skin: h.face, hair: h.coat, top: h.coat, pants: 0x15141c, accent: 0x7a121d } : c.look;
+  const baseLook = h ? { skin: h.face, hair: h.coat, top: h.coat, pants: 0x15141c, accent: 0x7a121d } : c.look;
+  const outfit = COSMETICS.find(item => item.id === outfitId && item.slot === 'outfit');
+  const l = outfit?.colors ? { ...baseLook, ...outfit.colors } : baseLook;
 
   // Pelvis & belt
   part(body, cyl(0.175, 0.16, 0.18), cloth(l.pants, 0.85), 0, 0.9, 0, 1.15, 1, 0.85);
@@ -250,14 +255,37 @@ export function buildCharacter(role: 'survivor' | 'hunter', id: string): Rig {
     root.scale.setScalar(1.15);
   }
 
-  return { root, body, torso, head, legs, arms, pony, phase: Math.random() * 6 };
+  const effectOrbs: THREE.Object3D[] = [];
+  let effectRing: THREE.Mesh | undefined;
+  const effect = COSMETICS.find(item => item.id === effectId && item.slot === 'effect');
+  if (effect?.effectColor) {
+    const ringGeo = geo('cosmetic-aura-ring', () => new THREE.TorusGeometry(0.48, 0.018, 6, 32));
+    const ringMat = mat(`aura-ring-${effect.effectColor}`, () => new THREE.MeshBasicMaterial({
+      color: effect.effectColor, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    effectRing = new THREE.Mesh(ringGeo, ringMat);
+    effectRing.rotation.x = Math.PI / 2;
+    effectRing.position.y = 0.04;
+    root.add(effectRing);
+    for (let i = 0; i < 3; i++) {
+      effectOrbs.push(part(root, ball(0.045, 8), glow(effect.effectColor, 1.4)));
+    }
+  }
+
+  return { root, body, torso, head, legs, arms, effectRing, effectOrbs, pony, phase: Math.random() * 6 };
 }
 
-export function animate(r: Rig, dt: number, speed: number, state: { down?: boolean; hit?: boolean; hunter?: boolean }) {
+export function animate(r: Rig, dt: number, speed: number, state: { down?: boolean; hit?: boolean; hunter?: boolean; pose?: string }) {
   r.phase += dt * (speed > 0.3 ? 2.2 + speed * 1.75 : 1.9);
   const stride = speed > 0.3 ? Math.min(1, speed / 5.2) : 0;
   const swing = stride * Math.sin(r.phase);
   const idle = Math.sin(r.phase) * 0.045;
+
+  r.effectOrbs.forEach((orb, i) => {
+    const angle = r.phase * 0.75 + i * Math.PI * 2 / 3;
+    orb.position.set(Math.cos(angle) * 0.42, 0.9 + Math.sin(angle * 1.6) * 0.38, Math.sin(angle) * 0.42);
+  });
+  if (r.effectRing) r.effectRing.scale.setScalar(1 + Math.sin(r.phase * 2) * 0.04);
 
   if (state.down) {
     r.body.position.y = -0.52;
@@ -272,6 +300,26 @@ export function animate(r: Rig, dt: number, speed: number, state: { down?: boole
     r.arms[1].shoulder.rotation.x = 0.4;
     r.arms[0].elbow.rotation.x = -0.7;
     r.arms[1].elbow.rotation.x = -0.7;
+    return;
+  }
+
+  if (state.pose === 'pose_hero' || state.pose === 'pose_dread') {
+    r.body.position.y = 0;
+    r.body.rotation.set(0, 0, 0);
+    r.torso.rotation.set(0, state.pose === 'pose_dread' ? 0.16 : 0, 0);
+    r.head.rotation.set(state.pose === 'pose_dread' ? 0.18 : -0.08, 0, state.pose === 'pose_dread' ? -0.12 : 0);
+    r.legs.forEach(({ hip, knee }) => { hip.rotation.set(0, 0, 0); knee.rotation.set(0, 0, 0); });
+    if (state.pose === 'pose_hero') {
+      r.arms[0].shoulder.rotation.set(-0.25, 0, -1.05);
+      r.arms[1].shoulder.rotation.set(-0.25, 0, 1.05);
+      r.arms[0].elbow.rotation.set(-0.55, 0, 0);
+      r.arms[1].elbow.rotation.set(-0.55, 0, 0);
+    } else {
+      r.arms[0].shoulder.rotation.set(1.05, 0, -0.48);
+      r.arms[1].shoulder.rotation.set(-0.65, 0, 0.78);
+      r.arms[0].elbow.rotation.set(-0.25, 0, 0);
+      r.arms[1].elbow.rotation.set(-0.75, 0, 0);
+    }
     return;
   }
 

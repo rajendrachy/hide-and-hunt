@@ -51,6 +51,7 @@ const boxGeo = (b: Box) => {
 export function createScene(canvas: HTMLCanvasElement, controls: Controls, getView: () => View | null,
   send: (input: object) => void, quality: () => Quality, onDowngrade: () => void, getWatch: () => number = () => 0) {
   const map = MAPS[getView()?.map ?? 'mansion'], { walls, furniture, hideSpots, generators, lamps, theme } = map;
+  const survivalMode = map.mode === 'survival';
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(theme.sky);
@@ -63,6 +64,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const add = <T extends THREE.Object3D>(o: T) => (scene.add(o), o);
 
   const staticMesh = (geos: THREE.BufferGeometry[], tex: THREE.Texture) => {
+    if (!geos.length) { tex.dispose(); return; }
     const merged = own(mergeGeometries(geos));
     geos.forEach(g => g.dispose());
     add(new THREE.Mesh(merged, own(new THREE.MeshBasicMaterial({ map: own(tex), vertexColors: true }))));
@@ -71,14 +73,38 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   staticMesh([bake(floor, map)], texture(...theme.floor, 'planks'));
   // West Entrance Gate frame + glowing Prep Barrier (blocks entry during Prep)
   const gateMat = mat(0x2d3a2c);
-  for (const z of [-3.2, 3.2]) add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 4.1, 0.35)), gateMat)).position.set(-28, 2.05, z);
-  add(new THREE.Mesh(own(new THREE.BoxGeometry(0.65, 0.4, 6.8)), gateMat)).position.set(-28, 4.1, 0);
+  for (const z of [-3.2, 3.2]) {
+    const post = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 4.1, 0.35)), gateMat));
+    post.position.set(-28, 2.05, z); post.visible = !survivalMode;
+  }
+  const gateBeam = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.65, 0.4, 6.8)), gateMat));
+  gateBeam.position.set(-28, 4.1, 0); gateBeam.visible = !survivalMode;
   const prepBarrier = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.2, 3.9, 6.0)), mat(0xf0b35a, { transparent: true, opacity: 0.42, fog: false })));
   prepBarrier.position.set(-28, 1.95, 0);
+  prepBarrier.visible = !survivalMode;
   staticMesh(walls.map(b => bake(boxGeo(b), map)), texture(...theme.wall, map.id === 'forest' ? 'planks' : 'paper'));
   staticMesh(furniture.map(b => bake(boxGeo(b), map, 1.1)), texture(...theme.prop, 'planks'));
+  const bench = add(new THREE.Group());
+  bench.position.set(map.workshop.station.x, 0, map.workshop.station.z);
+  const benchWood = mat(0x50351f), benchTop = mat(0x27664c), benchGlow = mat(0x7ddf8a, { fog: false });
+  const benchLegGeo = own(new THREE.BoxGeometry(0.14, 0.78, 0.14));
+  const benchTopGeo = own(new THREE.BoxGeometry(1.9, 0.18, 0.84));
+  for (const x of [-0.78, 0.78]) for (const z of [-0.3, 0.3]) {
+    const leg = new THREE.Mesh(benchLegGeo, benchWood);
+    leg.position.set(x, 0.39, z);
+    bench.add(leg);
+  }
+  const benchSurface = new THREE.Mesh(benchTopGeo, benchTop);
+  benchSurface.position.y = 0.82;
+  bench.add(benchSurface);
+  const rune = new THREE.Mesh(own(new THREE.TorusGeometry(0.22, 0.035, 6, 18)), benchGlow);
+  rune.rotation.x = Math.PI / 2;
+  rune.position.set(0, 0.94, 0);
+  bench.add(rune);
+  const benchLamp = add(new THREE.PointLight(0x74ffb2, 1.5, 5));
+  benchLamp.position.set(map.workshop.station.x, 1.25, map.workshop.station.z);
   // Towering 5-story upper architecture (stories 2, 3, 4 & 5 above y=4) for grand scale
-  if (map.id !== 'forest') {
+  if (map.id !== 'forest' && !survivalMode) {
     const upperStories = [
       { x: 1, z: -24, w: 58, d: 0.6, h: 13 },
       { x: 1, z: 24, w: 58, d: 0.6, h: 13 },
@@ -133,7 +159,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   staticMesh(wardrobeGeos, texture(...theme.hide, 'planks'));
 
   // Forest tree canopies above eye level
-  if (map.id === 'forest') {
+  if (map.id === 'forest' || survivalMode) {
     const canopies = walls.filter(b => b.w < 1 && b.d < 1).map(b => {
       const c1 = new THREE.ConeGeometry(1.7, 2.2, 7).translate(b.x, 3.8, b.z);
       const c2 = new THREE.ConeGeometry(1.25, 1.8, 7).translate(b.x, 4.9, b.z);
@@ -156,7 +182,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
 
   // moonlit windows on the outer walls (5 stories)
   const pane = own(new THREE.PlaneGeometry(1.4, 1.8)), moonlight = mat(0x8fa8d8, { transparent: true, opacity: 0.55 });
-  if (map.id !== 'forest') for (const x of [-18, -6, 6, 18]) for (const side of [-1, 1]) for (const y of [2.1, 5.5, 8.9, 12.3, 15.5]) {
+  if (map.id !== 'forest' && !survivalMode) for (const x of [-18, -6, 6, 18]) for (const side of [-1, 1]) for (const y of [2.1, 5.5, 8.9, 12.3, 15.5]) {
     const w = add(new THREE.Mesh(pane, moonlight)); w.position.set(x, y, side * 23.65); w.rotation.y = side > 0 ? Math.PI : 0;
   }
   // characters and lantern use cheap lights; the world itself is pre-lit
@@ -170,9 +196,14 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
 
   // Exit door, frame & illuminated EXIT sign
   const door = add(new THREE.Mesh(own(boxGeo(exitDoor)), mat(0x7a1f28)));
+  door.visible = !survivalMode;
   const frameMat = mat(0x2a2533);
-  for (const z of [-3.2, 3.2]) add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 4.1, 0.35)), frameMat)).position.set(30, 2.05, z);
-  add(new THREE.Mesh(own(new THREE.BoxGeometry(0.65, 0.4, 6.8)), frameMat)).position.set(30, 4.1, 0);
+  for (const z of [-3.2, 3.2]) {
+    const post = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.6, 4.1, 0.35)), frameMat));
+    post.position.set(30, 2.05, z); post.visible = !survivalMode;
+  }
+  const exitBeam = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.65, 0.4, 6.8)), frameMat));
+  exitBeam.position.set(30, 4.1, 0); exitBeam.visible = !survivalMode;
   const signCanvas = document.createElement('canvas'); signCanvas.width = 256; signCanvas.height = 96;
   const signCtx = signCanvas.getContext('2d')!;
   const signTex = own(new THREE.CanvasTexture(signCanvas)); signTex.colorSpace = THREE.SRGBColorSpace;
@@ -187,6 +218,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   drawSign(false);
   const exitSign = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.18, 0.75, 2.1)), own(new THREE.MeshBasicMaterial({ map: signTex, fog: false }))));
   exitSign.position.set(29.7, 4.55, 0);
+  exitSign.visible = !survivalMode;
   let lastOpenSign = false;
 
   const lampGeo = own(new THREE.SphereGeometry(0.12, 6, 4)), lampMat = mat(0xffd9a0);
@@ -216,6 +248,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const fy = map.fuseBox.y ?? 0;
   const fuseGroup = add(new THREE.Group());
   fuseGroup.position.set(map.fuseBox.x, fy, map.fuseBox.z);
+  fuseGroup.visible = !survivalMode;
   const fusePedestal = new THREE.Mesh(own(new THREE.BoxGeometry(1.15, 0.25, 0.75)), mat(0x232830));
   fusePedestal.position.y = 0.125;
   const fuseCabinet = new THREE.Mesh(own(new THREE.BoxGeometry(0.95, 1.45, 0.55)), mat(0x3a4756));
@@ -253,6 +286,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const ty = map.totem.y ?? 0;
   const totemGroup = add(new THREE.Group());
   totemGroup.position.set(map.totem.x, ty, map.totem.z);
+  totemGroup.visible = !survivalMode;
   const totemMat = mat(0xc837ff, { fog: false });
   const totemPillar = new THREE.Mesh(own(new THREE.CylinderGeometry(0.22, 0.34, 1.6, 6)), mat(0x2a1833));
   totemPillar.position.y = 0.8;
@@ -264,6 +298,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const ey = map.evidence.y ?? 0;
   const evGroup = add(new THREE.Group());
   evGroup.position.set(map.evidence.x, ey + 0.85, map.evidence.z);
+  evGroup.visible = !survivalMode;
   evGroup.add(new THREE.Mesh(own(new THREE.BoxGeometry(0.42, 0.08, 0.56)), mat(0xf4efe6, { fog: false })));
   evGroup.add(new THREE.Mesh(own(new THREE.BoxGeometry(0.28, 0.09, 0.14)), mat(0x4de8ff, { fog: false })));
 
@@ -359,6 +394,68 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const shieldMat = mat(0x5ae6ff, { fog: false });
   const sticksPool = pool(4, () => new THREE.Mesh(stickGeo, stickMat));
   const shieldsPool = pool(4, () => new THREE.Mesh(shieldGeo, shieldMat));
+  const scrapGeo = own(new THREE.DodecahedronGeometry(0.2, 0));
+  const scrapMat = mat(0xb9a777, { fog: false });
+  const clothGeo = own(new THREE.BoxGeometry(0.32, 0.1, 0.28));
+  const clothMat = mat(0x55c6e8, { fog: false });
+  const scrapPool = pool(4, () => new THREE.Mesh(scrapGeo, scrapMat));
+  const clothPool = pool(2, () => new THREE.Mesh(clothGeo, clothMat));
+  const woodGeo = own(new THREE.CylinderGeometry(0.11, 0.11, 0.72, 7).rotateZ(Math.PI / 2));
+  const woodMat = mat(0x8c5a31);
+  const stoneGeo = own(new THREE.DodecahedronGeometry(0.28, 0));
+  const stoneMat = mat(0x9ca5a1);
+  const berryGeo = own(new THREE.SphereGeometry(0.12, 8, 6));
+  const berryMat = mat(0xb72d53, { fog: false });
+  const woodPool = pool(24, () => new THREE.Mesh(woodGeo, woodMat));
+  const stonePool = pool(12, () => new THREE.Mesh(stoneGeo, stoneMat));
+  const berryPool = pool(16, () => {
+    const bunch = new THREE.Group();
+    for (const [x, y, z] of [[-0.12, 0, 0], [0.12, 0.03, 0], [0, 0.08, 0.12]]) {
+      const berry = new THREE.Mesh(berryGeo, berryMat);
+      berry.position.set(x, y, z); bunch.add(berry);
+    }
+    return bunch;
+  });
+  const animalBodyGeo = own(new THREE.SphereGeometry(0.46, 9, 7));
+  const animalHeadGeo = own(new THREE.SphereGeometry(0.22, 8, 6));
+  const animalLegGeo = own(new THREE.CylinderGeometry(0.055, 0.07, 0.4, 5));
+  const deerMat = mat(0x9b6b3b), boarMat = mat(0x51483e), animalFaceMat = mat(0x34281d);
+  const wildlifePool = pool(4, () => {
+    const animal = new THREE.Group();
+    const body = new THREE.Mesh(animalBodyGeo, deerMat);
+    body.name = 'animalBody'; body.scale.set(1.25, 0.75, 0.8); body.position.y = 0.62;
+    const head = new THREE.Mesh(animalHeadGeo, animalFaceMat);
+    head.position.set(0.48, 0.83, 0);
+    animal.add(body, head);
+    for (const x of [-0.28, 0.3]) for (const z of [-0.2, 0.2]) {
+      const leg = new THREE.Mesh(animalLegGeo, animalFaceMat);
+      leg.position.set(x, 0.24, z); animal.add(leg);
+    }
+    return animal;
+  });
+  const structurePool = pool(3, () => {
+    const structures = new THREE.Group();
+    const fire = new THREE.Group();
+    const fireBase = new THREE.Mesh(own(new THREE.TorusGeometry(0.48, 0.12, 6, 12).rotateX(Math.PI / 2)), mat(0x77766b));
+    const flame = new THREE.Mesh(own(new THREE.ConeGeometry(0.24, 0.72, 6)), mat(0xff762e, { fog: false }));
+    flame.position.y = 0.44; fire.add(fireBase, flame);
+    const shelter = new THREE.Group();
+    const hut = new THREE.Mesh(own(new THREE.BoxGeometry(1.8, 1.25, 1.5)), mat(0x6c4529));
+    hut.position.y = 0.64;
+    const roof = new THREE.Mesh(own(new THREE.ConeGeometry(1.35, 0.85, 4)), mat(0x3f3023));
+    roof.rotation.y = Math.PI / 4; roof.position.y = 1.65; shelter.add(hut, roof);
+    const garden = new THREE.Group();
+    const dirt = new THREE.Mesh(own(new THREE.BoxGeometry(2.2, 0.18, 1.5)), mat(0x513b27));
+    dirt.position.y = 0.09;
+    const sproutGeo = own(new THREE.ConeGeometry(0.12, 0.48, 5));
+    for (const x of [-0.6, 0, 0.6]) {
+      const sprout = new THREE.Mesh(sproutGeo, mat(0x70b54a));
+      sprout.position.set(x, 0.38, 0); garden.add(sprout);
+    }
+    garden.add(dirt);
+    structures.add(fire, shelter, garden);
+    return structures;
+  });
   const flashGeo = own(new THREE.RingGeometry(0.5, 0.9, 24).rotateX(-Math.PI / 2));
   const flashMat = mat(0xfff088, { transparent: true, opacity: 0.85, fog: false, side: THREE.DoubleSide });
   const flashesPool = pool(8, () => new THREE.Mesh(flashGeo, flashMat));
@@ -415,7 +512,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       let a = avatars.get(p.id);
       if (a && a.key !== key) { removeAvatar(p.id); a = undefined; }
       if (!a) {
-        const rig = buildCharacter(p.role, p.role === 'hunter' ? p.hunter : p.char);
+        const rig = buildCharacter(p.role, p.role === 'hunter' ? p.hunter : p.char, p.cosmetics.outfit, p.cosmetics.effect);
         const charRole = p.role === 'hunter' ? 'HUNTER' : `${(CHARS.find(c => c.id === p.char)?.role ?? 'SURVIVOR').toUpperCase()} · SURVIVOR`;
         const tag = add(makeRoleTag(p.name, p.role, charRole));
         add(rig.root); rig.root.position.set(x, y, z); rig.root.rotation.y = yaw;
@@ -551,7 +648,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     fog.far = THREE.MathUtils.lerp(fog.far, far, dt * (v.blackout ? 8 : 2));
     fog.color.setHex(v.frenzy ? 0x1c0408 : theme.sky); (scene.background as THREE.Color).copy(fog.color);
     door.position.y = THREE.MathUtils.lerp(door.position.y, v.open ? 3.2 : 0, dt * 2);
-    prepBarrier.visible = v.phase === 'prep';
+    prepBarrier.visible = !survivalMode && v.phase === 'prep';
     if (v.open !== lastOpenSign) { lastOpenSign = v.open; drawSign(v.open); }
     v.gens.forEach((g, i) => {
       gens[i].lightMat.color.setHex(g >= 1 ? 0x3ddc84 : g > 0 ? 0xffb020 : 0xff3b30);
@@ -563,14 +660,29 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     fuseTag.visible = v.fuse < 1;
     fuseHalo.visible = v.fuse < 1;
     fuseHalo.scale.setScalar(1 + Math.sin(now / 220) * 0.12);
-    totemGroup.visible = v.totem < 1;
+    totemGroup.visible = !survivalMode && v.totem < 1;
     totemOrb.rotation.y = now / 450;
-    evGroup.visible = !v.evidence;
+    evGroup.visible = !survivalMode && !v.evidence;
     evGroup.rotation.y = now / 600;
     evGroup.position.y = (map.evidence.y ?? 0) + 0.85 + Math.sin(now / 320) * 0.08;
     keys(v.keys, 0.9 + Math.sin(now / 300) * 0.1, o => { o.rotation.y = now / 500; });
     sticksPool(v.items.filter(it => it[2] === 0).map(it => [it[0], it[1]]), 0.55 + Math.sin(now / 340) * 0.08, o => { o.rotation.y = now / 700; });
     shieldsPool(v.items.filter(it => it[2] === 1).map(it => [it[0], it[1]]), 0.65 + Math.sin(now / 320) * 0.08, o => { o.rotation.y = -now / 600; });
+    scrapPool(v.materials.filter(it => it[2] === 0).map(it => [it[0], it[1]]), 0.28 + Math.sin(now / 360) * 0.04, o => { o.rotation.y = now / 650; });
+    clothPool(v.materials.filter(it => it[2] === 1).map(it => [it[0], it[1]]), 0.18 + Math.sin(now / 320) * 0.03, o => { o.rotation.y = -now / 600; });
+    woodPool(v.survivalResources.filter(it => it[2] === 0).map(it => [it[0], it[1]]), 0.2, o => { o.rotation.y = now / 800; });
+    stonePool(v.survivalResources.filter(it => it[2] === 1).map(it => [it[0], it[1]]), 0.25, o => { o.rotation.y = now / 650; });
+    berryPool(v.survivalResources.filter(it => it[2] === 2).map(it => [it[0], it[1]]), 0.2, o => { o.rotation.y = now / 950; });
+    wildlifePool(v.wildlife.map(animal => [animal[0], animal[1]]), 0, (o, i) => {
+      if (o instanceof THREE.Group) o.traverse(child => {
+        if (child instanceof THREE.Mesh && child.name === 'animalBody')
+          child.material = v.wildlife[i][2] === 0 ? deerMat : boarMat;
+      });
+    });
+    structurePool(v.structures.map(structure => [structure[0], structure[1]]), 0, (o, i) => {
+      if (o instanceof THREE.Group) o.children.forEach((part, index) => { part.visible = index === v.structures[i][2]; });
+    });
+    rune.rotation.z = now / 900;
     v.bells?.forEach((b, i) => {
       if (!bellMeshes[i]) return;
       bellMeshes[i].cup.material = b[2] ? bellCdMat : bellMat;
