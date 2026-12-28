@@ -11,13 +11,27 @@ export type WildlifeSpawn = Pt & { kind: WildlifeKind };
 export type StructureKind = 'campfire' | 'shelter' | 'garden';
 export type BuildSite = Pt & { kind: StructureKind };
 export type SurvivalDef = { spawn: Pt; resources: SurvivalResourceSpawn[]; animals: WildlifeSpawn[]; buildSites: BuildSite[] };
+export type CityDistrict = { name: string; x: number; z: number; radius: number };
+export type CityLandmark = { name: string; x: number; z: number; kind: 'temple' | 'stupa' | 'market' | 'heritage' };
+export type MapBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
+export type CityDef = {
+  districts: CityDistrict[];
+  landmarks: CityLandmark[];
+  roads: Box[];
+  traffic: (Pt & { yaw: number; kind: 'bus' | 'scooter' })[];
+  market: Pt;
+  communityBoard: Pt;
+  floodZones: (Pt & { radius: number })[];
+  coveredPlaces: (Pt & { radius: number })[];
+};
 export type GameMode = 'ghost' | 'survival';
-export type MapId = 'mansion' | 'school' | 'forest' | 'carnival' | 'wildwood';
+export type MapId = 'mansion' | 'school' | 'forest' | 'carnival' | 'wildwood' | 'kathmandu';
 export type MapDef = {
   id: MapId; name: string; info: string; walls: Box[]; furniture: Box[]; decks: Deck[]; ramps: Ramp[];
   hideSpots: Pt[]; keySpawns: Pt[]; generators: Pt[]; lamps: Pt[]; bells: Pt[]; itemSpawns: Pt[];
   fuseBox: Pt; totem: Pt; evidence: Pt; workshop: { station: Pt; materials: MaterialSpawn[] };
-  mode?: GameMode; survival?: SurvivalDef;
+  mode?: GameMode; survival?: SurvivalDef; city?: CityDef;
+  bounds?: MapBounds; unbounded?: boolean; worldSeed?: number;
   theme: { sky: number; floor: [string, string]; wall: [string, string]; prop: [string, string]; hide: [string, string]; light: [number, number, number] };
 };
 const T = 0.5;
@@ -53,6 +67,65 @@ export const exitDoor: Box = { x: 30, z: 0, w: T, d: 6, h: 4, door: true };
 export const survivorSpawns: Pt[] = [-1, 0, 1, 2, -2].flatMap(i => [{ x: -32.2, z: i * 1.1 }, { x: -30.8, z: i * 1.1 }]);
 export const hunterSpawns: Pt[] = [{ x: 22, z: 0 }, { x: 24, z: 2 }];
 const P = (list: number[][]): Pt[] => list.map(([x, z]) => ({ x, z }));
+export const WORLD_CHUNK_SIZE = 64;
+
+const chunkRandom = (cx: number, cz: number, seed: number, salt: number) => {
+  let state = (Math.imul(cx, 374761393) ^ Math.imul(cz, 668265263) ^ Math.imul(seed, 1442695041) ^ salt) >>> 0;
+  return () => {
+    state = (Math.imul(state ^ (state >>> 13), 1274126177) + 0x6d2b79f5) >>> 0;
+    return state / 0x100000000;
+  };
+};
+const clearOfStaticSites = (x: number, z: number, map: MapDef, radius: number) =>
+  ![...(map.survival?.resources ?? []), ...(map.survival?.animals ?? []), ...(map.survival?.buildSites ?? []), ...(map.survival ? [map.survival.spawn] : [])]
+    .some(site => Math.hypot(x - site.x, z - site.z) < radius);
+const treeCache = new Map<string, Box[]>();
+function worldTreeChunk(cx: number, cz: number, map: MapDef) {
+  const key = `${map.worldSeed ?? 1}:${cx}:${cz}`;
+  const cached = treeCache.get(key);
+  if (cached) return cached;
+  const random = chunkRandom(cx, cz, map.worldSeed ?? 1, 0x51f15e);
+  const trees: Box[] = [];
+  for (let i = 0; i < 54; i++) {
+    const x = cx * WORLD_CHUNK_SIZE + 5 + random() * (WORLD_CHUNK_SIZE - 10);
+    const z = cz * WORLD_CHUNK_SIZE + 5 + random() * (WORLD_CHUNK_SIZE - 10);
+    if (!clearOfStaticSites(x, z, map, 6)) continue;
+    if (map.walls.some(w => x > w.x - w.w / 2 - 3 && x < w.x + w.w / 2 + 3 && z > w.z - w.d / 2 - 3 && z < w.z + w.d / 2 + 3)) continue;
+    const width = 0.55 + random() * 0.25;
+    trees.push({ x, z, w: width, d: width, h: 5 + random() * 5 });
+  }
+  treeCache.set(key, trees);
+  if (treeCache.size > 256) treeCache.delete(treeCache.keys().next().value!);
+  return trees;
+}
+export function worldTreesNear(x: number, z: number, map: MapDef): Box[] {
+  if (!map.unbounded) return [];
+  const cx = Math.floor(x / WORLD_CHUNK_SIZE), cz = Math.floor(z / WORLD_CHUNK_SIZE);
+  const trees: Box[] = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
+    trees.push(...worldTreeChunk(cx + dx, cz + dz, map));
+  return trees;
+}
+export function worldResourcesInChunk(cx: number, cz: number, map: MapDef): SurvivalResourceSpawn[] {
+  const random = chunkRandom(cx, cz, map.worldSeed ?? 1, 0x2c9277b5);
+  const kinds: SurvivalResourceKind[] = ['wood', 'stone', 'berries', 'wood', 'berries'];
+  return kinds.map((kind, i) => {
+    let x = cx * WORLD_CHUNK_SIZE + 8 + random() * (WORLD_CHUNK_SIZE - 16);
+    let z = cz * WORLD_CHUNK_SIZE + 8 + random() * (WORLD_CHUNK_SIZE - 16);
+    for (let tries = 0; tries < 5 && !clearOfStaticSites(x, z, map, 6); tries++) {
+      x = cx * WORLD_CHUNK_SIZE + 8 + random() * (WORLD_CHUNK_SIZE - 16);
+      z = cz * WORLD_CHUNK_SIZE + 8 + random() * (WORLD_CHUNK_SIZE - 16);
+    }
+    return { x, z, kind: kinds[i], amount: kind === 'berries' ? 2 : 1 + Math.floor(random() * 2) };
+  });
+}
+export function worldAnimalsInChunk(cx: number, cz: number, map: MapDef): WildlifeSpawn[] {
+  const random = chunkRandom(cx, cz, map.worldSeed ?? 1, 0x74e5d6a1);
+  const x = cx * WORLD_CHUNK_SIZE + 12 + random() * (WORLD_CHUNK_SIZE - 24);
+  const z = cz * WORLD_CHUNK_SIZE + 12 + random() * (WORLD_CHUNK_SIZE - 24);
+  if (!clearOfStaticSites(x, z, map, 8)) return [];
+  return [{ x, z, kind: random() > 0.65 ? 'boar' : 'deer' }];
+}
 
 const corners = P([
   [-26.5, -22.5], [-14, -22.5], [2, -22.5], [16, -22.5], [28.5, -22.5],
@@ -110,7 +183,7 @@ const multiFloorRamps: Ramp[] = [
   { x1: -11, z1: 0, y1: 10.2, x2: -5.5, z2: 0, y2: 13.6, hw: 1.9 },
 ];
 
-const ghostMaps: Record<Exclude<MapId, 'wildwood'>, MapDef> = {
+const ghostMaps: Record<Exclude<MapId, 'wildwood' | 'kathmandu'>, MapDef> = {
   mansion: {
     id: 'mansion', name: 'Grand 5-Floor Mansion', info: 'Huge 5-story estate with staircases & halls',
     walls: [...outer, ...workshopWalls,
@@ -204,15 +277,97 @@ const ghostMaps: Record<Exclude<MapId, 'wildwood'>, MapDef> = {
     theme: { sky: 0x110618, floor: ['#4b2848', '#241226'], wall: ['#7a2540', '#441328'], prop: ['#8a5a24', '#3d250d'], hide: ['#2e4668', '#152036'], light: [1, 0.56, 0.85] },
   },
 };
+const kathmanduLandmarks: CityLandmark[] = [
+  { name: 'Thamel', x: -72, z: -36, kind: 'heritage' },
+  { name: 'Asan Bazaar', x: -36, z: -36, kind: 'market' },
+  { name: 'Kathmandu Durbar Square', x: 0, z: 0, kind: 'heritage' },
+  { name: 'Swayambhunath', x: -108, z: 72, kind: 'stupa' },
+  { name: 'Pashupatinath', x: 72, z: -72, kind: 'temple' },
+  { name: 'Boudhanath Stupa', x: 108, z: 72, kind: 'stupa' },
+  { name: 'Patan Durbar Square', x: 36, z: 108, kind: 'heritage' },
+  { name: 'New Baneshwor', x: 72, z: 0, kind: 'heritage' },
+];
+const kathmanduBlocks: Box[] = [];
+for (let x = -162; x <= 162; x += 36) for (let z = -162; z <= 162; z += 36) {
+  const random = chunkRandom(Math.round(x / 36), Math.round(z / 36), 8848, 0x4b544d);
+  const width = 25 + random() * 2.5, depth = 25 + random() * 2.5;
+  const floors = 2 + Math.floor(random() * 4);
+  kathmanduBlocks.push({ x, z, w: width, d: depth, h: 3 + floors * 2.5 });
+}
+const kathmanduRoads: Box[] = [];
+for (let lane = -5; lane <= 5; lane++) {
+  const offset = lane * 36;
+  kathmanduRoads.push({ x: offset, z: 0, w: 8, d: 368, h: 0.04 });
+  kathmanduRoads.push({ x: 0, z: offset, w: 368, d: 8, h: 0.04 });
+}
 export const MAPS: Record<MapId, MapDef> = {
   ...ghostMaps,
+  kathmandu: {
+    id: 'kathmandu',
+    name: 'Kathmandu · Valley City',
+    info: 'A broad, stylized Kathmandu-inspired city with dense streets, local markets, temples and valley neighborhoods.',
+    mode: 'survival',
+    bounds: { minX: -184, maxX: 184, minZ: -184, maxZ: 184 },
+    walls: kathmanduBlocks,
+    furniture: [
+      ...[-43, -39, -33, -29].flatMap(x => [F(x, -42, 1.4, 1.1), F(x, -30, 1.4, 1.1)]),
+      ...[-44, -38, -32, -26].map(z => F(-42, z, 1.2, 1.4)),
+      F(-4, -8, 2.5, 1), F(4, 8, 2.5, 1), F(7, 2, 1, 2.5),
+      F(-75, -34, 3, 1.1), F(-69, -34, 3, 1.1), F(-72, -40, 3, 1.1),
+    ],
+    hideSpots: [], keySpawns: [], generators: [], lamps: P([[-72, -40], [-36, -36], [0, 0], [72, -72], [-108, 72], [108, 72], [36, 108], [72, 0]]),
+    bells: [], itemSpawns: [], fuseBox: { x: 25, z: -21 }, totem: { x: 14, z: -14.5 }, evidence: { x: 14, z: -14.5 },
+    workshop: { station: { x: 0, z: 9 }, materials: [] },
+    decks: [], ramps: [],
+    city: {
+      districts: [
+        { name: 'Thamel', x: -72, z: -36, radius: 26 },
+        { name: 'Asan Bazaar', x: -36, z: -36, radius: 26 },
+        { name: 'Durbar Square', x: 0, z: 0, radius: 26 },
+        { name: 'Swayambhu', x: -108, z: 72, radius: 26 },
+        { name: 'Pashupatinath', x: 72, z: -72, radius: 26 },
+        { name: 'Boudhanath', x: 108, z: 72, radius: 26 },
+        { name: 'Patan', x: 36, z: 108, radius: 26 },
+        { name: 'New Baneshwor', x: 72, z: 0, radius: 26 },
+      ],
+      landmarks: kathmanduLandmarks,
+      roads: kathmanduRoads,
+      traffic: [
+        { x: -120, z: 0, yaw: Math.PI / 2, kind: 'bus' }, { x: 80, z: 0, yaw: -Math.PI / 2, kind: 'bus' },
+        { x: 0, z: -72, yaw: 0, kind: 'scooter' }, { x: 0, z: 108, yaw: Math.PI, kind: 'scooter' },
+        { x: -72, z: 36, yaw: Math.PI / 2, kind: 'scooter' },
+      ],
+      market: { x: -36, z: -36 },
+      communityBoard: { x: 0, z: 0 },
+      floodZones: [{ x: 0, z: 18, radius: 10 }, { x: 108, z: -108, radius: 14 }],
+      coveredPlaces: [{ x: -36, z: -36, radius: 12 }, { x: 0, z: 0, radius: 9 }, { x: -108, z: 72, radius: 8 }],
+    },
+    survival: {
+      spawn: { x: 0, z: 9 },
+      resources: [
+        { x: -72, z: -27, kind: 'wood', amount: 2 }, { x: -108, z: 81, kind: 'wood', amount: 2 },
+        { x: 108, z: 81, kind: 'wood', amount: 2 }, { x: 72, z: -90, kind: 'wood', amount: 2 },
+        { x: -36, z: 72, kind: 'stone', amount: 2 }, { x: 108, z: -36, kind: 'stone', amount: 2 },
+        { x: 36, z: 108, kind: 'stone', amount: 2 }, { x: -144, z: 108, kind: 'stone', amount: 2 },
+        { x: -36, z: -27, kind: 'berries', amount: 2 }, { x: 0, z: 36, kind: 'berries', amount: 2 },
+        { x: -108, z: 108, kind: 'berries', amount: 3 }, { x: 72, z: 36, kind: 'berries', amount: 2 },
+      ],
+      animals: [{ x: -144, z: 72, kind: 'deer' }, { x: 144, z: 108, kind: 'deer' }],
+      buildSites: [
+        { x: -5, z: 9, kind: 'campfire' },
+        { x: 0, z: 14, kind: 'shelter' },
+        { x: 5, z: 9, kind: 'garden' },
+      ],
+    },
+    theme: { sky: 0x182634, floor: ['#666764', '#3b3e3d'], wall: ['#a66e50', '#694633'], prop: ['#aa8154', '#654a32'], hide: ['#4d3929', '#241b15'], light: [0.92, 0.79, 0.58] },
+  },
   wildwood: {
     ...ghostMaps.forest,
     id: 'wildwood',
     name: 'Wildwood Survival',
-    info: 'A deep forest to forage, hunt, craft and build a camp together',
+    info: 'An endless, procedurally generated forest with distant cabins, wildlife, resources and a shared camp.',
     mode: 'survival',
-    walls: ghostMaps.forest.walls.filter(wall => !workshopWalls.includes(wall)),
+    walls: ghostMaps.forest.walls.filter(wall => !outer.includes(wall) && !workshopWalls.includes(wall) && wall.h <= 4),
     furniture: ghostMaps.forest.furniture.filter(item => !workshopFurniture.includes(item)),
     hideSpots: [],
     keySpawns: [],
@@ -223,6 +378,8 @@ export const MAPS: Record<MapId, MapDef> = {
     totem: { x: 14, z: -14.5 },
     evidence: { x: 14, z: -14.5 },
     workshop: { station: { x: 0, z: 9 }, materials: [] },
+    unbounded: true,
+    worldSeed: 8848,
     survival: {
       spawn: { x: 0, z: 10 },
       resources: [

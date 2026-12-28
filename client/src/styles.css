@@ -248,6 +248,10 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 }
 .round-event strong{color:#ff929a;font-size:12px;letter-spacing:.1em}
 .round-event span{color:var(--text);font-size:14px;font-weight:700}
+.city-event{border-color:#e5b86699;background:#17140fea}
+.city-event strong{color:#f0c77a}
+.city-event.rain{border-color:#75b9ddaa;background:#0e1b25ed}
+.city-event.rain strong{color:#a7d9f4}
 .banner{margin:0;padding:6px 14px;border-radius:999px;background:#110e1cd9;border:1px solid var(--line);font-size:13px}
 .banner.alert{border-color:#ff4d5a77;color:#ff8a93}
 .toast{margin:0;padding:7px 16px;border-radius:999px;background:#14281de6;border:1px solid var(--mint);color:var(--mint);font-weight:800;font-size:14px;box-shadow:0 6px 20px #0008}
@@ -284,6 +288,18 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 /* Desktop Bottom Action Hotbar */
 .hotbar-wrap{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
 .radar{position:absolute;left:12px;bottom:16px;width:190px;height:136px;border-radius:12px;border:1px solid var(--line);box-shadow:0 8px 24px #000a;pointer-events:none;opacity:.92}
+.city-map-panel{
+  position:absolute;z-index:12;right:12px;top:max(104px,calc(env(safe-area-inset-top) + 96px));
+  width:min(390px,calc(100vw - 24px));max-height:75vh;overflow:auto;padding:16px;
+  border:1px solid #e5b86699;border-radius:14px;background:#111720f2;box-shadow:0 12px 36px #000b;
+  display:flex;flex-direction:column;gap:10px;pointer-events:auto
+}
+.city-map-panel>strong{color:#f0c77a;padding-right:28px}
+.city-map-panel>.mapart{max-height:42vh}
+.city-map-panel>small{color:var(--muted);line-height:1.4}
+.city-map-panel>ul{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:0;padding-left:18px;color:var(--text);font-size:12px}
+.city-map-close{position:absolute;right:8px;top:8px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:#201c2b;color:var(--text);font-size:20px;line-height:1}
+.city-tasks{max-height:30vh;overflow:auto}
 @media(max-width:859px),(pointer:coarse){
   .radar{left:auto;bottom:auto;top:max(102px,calc(env(safe-area-inset-top) + 92px));right:12px;width:124px;height:88px;opacity:.88}
 }

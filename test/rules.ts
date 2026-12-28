@@ -126,24 +126,44 @@ console.log('rules: all passed');
 }
 // every map: all objectives (including upper floors via stairs) reachable from the start, and voting picks the winner
 for (const id of MAP_IDS) {
-  const map = MAPS[id], S = 0.75, seen = new Set<string>(), todo: { x: number; z: number; y: number }[] = [{ x: survivorSpawns[0].x, z: survivorSpawns[0].z, y: 0 }], reached: { x: number; z: number; y: number }[] = [];
+  const map = MAPS[id], S = 0.75, seen = new Set<string>(), start = map.survival?.spawn ?? survivorSpawns[0], todo: { x: number; z: number; y: number }[] = [{ x: start.x, z: start.z, y: start.y ?? 0 }], reached: { x: number; z: number; y: number }[] = [];
+  const reachBounds = map.city ? { minX: -45, maxX: 45, minZ: -45, maxZ: 45 } : BOUNDS;
   while (todo.length) {
     const c = todo.pop()!;
     for (const [dx, dz] of [[S, 0], [-S, 0], [0, S], [0, -S]]) {
       const m = { x: c.x, z: c.z, y: c.y, vy: 0 };
       step(m, dx / S, dz / S, S / 0.1, 0.1, false, map);
       const k = `${Math.round(m.x / S)},${Math.round(m.z / S)},${Math.round(m.y / 1.5)}`;
-      if (seen.has(k) || m.x < BOUNDS.minX || m.x > BOUNDS.maxX || m.z < BOUNDS.minZ || m.z > BOUNDS.maxZ) continue;
+      if (seen.has(k) || m.x < reachBounds.minX || m.x > reachBounds.maxX || m.z < reachBounds.minZ || m.z > reachBounds.maxZ) continue;
       if (Math.hypot(m.x - c.x, m.z - c.z) < S * 0.5) continue;
       seen.add(k); todo.push({ x: m.x, z: m.z, y: m.y }); reached.push({ x: m.x, z: m.z, y: m.y });
     }
   }
-  for (const t of [...map.hideSpots, ...map.keySpawns, ...map.generators, map.fuseBox, map.totem, map.evidence, map.workshop.station, ...map.workshop.materials, ...(map.survival ? [map.survival.spawn, ...map.survival.resources, ...map.survival.animals, ...map.survival.buildSites] : []), ...hunterSpawns, ...survivorSpawns, { x: 29, z: 0 }])
-    assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.6 && Math.abs(r.y - (t.y ?? 0)) < 1.5), `${id}: unreachable ${t.x},${t.z},${t.y ?? 0}`);
+  const localCityTargets = map.city ? [
+    ...map.city.districts.filter(({ x, z }) => Math.abs(x) <= 36 && Math.abs(z) <= 24).map(({ x, z }) => ({ x, z })),
+    ...map.city.landmarks.filter(({ x, z }) => Math.abs(x) <= 36 && Math.abs(z) <= 24).map(({ x, z }) => ({ x, z })),
+    map.city.market, map.city.communityBoard,
+  ] : [];
+  const targets = map.city
+    ? [...map.survival!.resources.filter(({ x, z }) => Math.abs(x) <= 36 && Math.abs(z) <= 24), ...map.survival!.buildSites, map.workshop.station, ...localCityTargets]
+    : [...map.hideSpots, ...map.keySpawns, ...map.generators, map.fuseBox, map.totem, map.evidence, map.workshop.station, ...map.workshop.materials, ...(map.survival ? [map.survival.spawn, ...map.survival.resources, ...map.survival.animals, ...map.survival.buildSites] : []), ...hunterSpawns, ...survivorSpawns, { x: 29, z: 0 }];
+  for (const t of targets) {
+    const targetY = 'y' in t && typeof t.y === 'number' ? t.y : 0;
+    assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.6 && Math.abs(r.y - targetY) < 1.5), `${id}: unreachable ${t.x},${t.z}`);
+  }
+  if (map.city) for (const point of [...map.city.districts, ...map.city.landmarks, ...map.city.floodZones, map.city.market, map.city.communityBoard]) {
+    assert.ok(point.x >= map.bounds!.minX && point.x <= map.bounds!.maxX && point.z >= map.bounds!.minZ && point.z <= map.bounds!.maxZ, `${id}: out-of-bounds city point`);
+    assert.ok(map.city.roads.some(road => Math.abs(point.x - road.x) <= road.w / 2 && Math.abs(point.z - road.z) <= road.d / 2), `${id}: point outside walkable city streets`);
+  }
   const g = new Game(); g.add('a', 'A', 'runner'); g.add('b', 'B', 'medic'); g.vote('a', id); g.vote('b', id); g.start();
   assert.equal(g.map.id, id);
 }
 console.log('maps: passed');
+{
+  const traveler = { x: BOUNDS.maxX - 1, z: 0, y: 10, vy: 0 };
+  step(traveler, 1, 0, 6.6, 0.5, false, MAPS.wildwood);
+  assert.ok(traveler.x > BOUNDS.maxX, 'unbounded Wildwood lets players explore beyond the old arena edge');
+}
 // Survival is cooperative even when started solo; gathering, crafting, hunting, eating and building are authoritative.
 {
   const g = new Game();
@@ -206,6 +226,61 @@ console.log('maps: passed');
   assert.equal(g.build(solo.id, 'garden').ok, true, 'Builder ability discounts wood for the next structure');
   assert.equal(solo.survivalInventory.wood, 0);
   console.log('survival: passed');
+}
+// Kathmandu Survival adds walkable named districts, market barter, community requests, a festival goal and monsoon shelter.
+{
+  const g = new Game();
+  const player = g.add('kathmandu-solo', 'Kathmandu Solo', 'forager');
+  g.vote(player.id, 'kathmandu');
+  assert.ok(g.start());
+  assert.equal(g.map.id, 'kathmandu');
+  assert.equal(g.list.some(p => p.ai), false, 'Kathmandu Survival stays cooperative in solo');
+  assert.ok(g.map.bounds!.maxX >= 180, 'Kathmandu city has a broad playable footprint');
+  assert.ok(g.map.walls.length >= 90, 'Kathmandu is filled with dense city blocks');
+  const jumper = { x: 3, z: 18, y: 10, vy: 0 };
+  step(jumper, 1, 0, 6.6, 0.5, false, g.map);
+  assert.ok(jumper.x < 6, 'city blocks remain solid while jumping');
+  assert.ok(g.map.city!.landmarks.some(landmark => landmark.name === 'Kathmandu Durbar Square'));
+  run(g, CFG.prep + 0.1);
+
+  player.survivalInventory.berries = 1;
+  put(player, g.map.city!.market);
+  press(g, player);
+  assert.equal(player.cityCoins, 2, 'market sells gathered berries for rupees');
+  assert.equal(player.survivalInventory.berries, 0);
+  player.cityCoins = 3; player.hunger = 20;
+  press(g, player);
+  assert.equal(player.cityCoins, 0);
+  assert.ok(player.hunger > 74 && player.hunger <= 75, 'market meal restores hunger');
+
+  player.survivalInventory.berries = 3;
+  put(player, g.map.city!.communityBoard);
+  for (let i = 0; i < 3; i++) press(g, player);
+  assert.equal(g.view(player.id).city!.reputation, 1, 'community request rewards reputation');
+  assert.equal(g.view(player.id).city!.questResource, 'wood');
+  for (const resource of ['wood', 'wood', 'wood'] as const) {
+    player.survivalInventory[resource]++;
+    press(g, player);
+  }
+  assert.equal(g.view(player.id).city!.festivalProgress, 6);
+  assert.equal(g.view(player.id).city!.festivalComplete, true, 'group donations complete the festival goal');
+
+  run(g, 45.2);
+  assert.equal(g.view(player.id).city!.rain, true, 'monsoon cycle switches to rain');
+  const floodZone = g.map.city!.floodZones[0];
+  put(player, floodZone);
+  const beforeFlood = player.health;
+  run(g, 1);
+  assert.ok(player.health < beforeFlood, 'unprotected flood zone damages players during monsoon');
+  player.survivalInventory.wood = 6; player.survivalInventory.hide = 1;
+  const shelter = g.map.survival!.buildSites.find(site => site.kind === 'shelter')!;
+  put(player, shelter);
+  assert.equal(g.build(player.id, 'shelter').ok, true);
+  put(player, floodZone);
+  const afterBuilding = player.health;
+  run(g, 1);
+  assert.equal(player.health, afterBuilding, 'built flood-safe shelter protects its nearby area');
+  console.log('Kathmandu Survival: passed');
 }
 // workshop materials are shared pickups; crafting is survivor-only, nearby, and consumes ingredients once
 {

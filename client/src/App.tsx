@@ -624,12 +624,12 @@ export default function App() {
               Ghost Hunt · {MAP_IDS.filter(id => (MAPS[id].mode ?? 'ghost') === 'ghost').length} maps
             </button>
             <button className={mapCategory === 'survival' ? 'on' : ''} onClick={() => setMapCategory('survival')}>
-              Survival · {MAP_IDS.filter(id => MAPS[id].mode === 'survival').length} map
+              Survival · {MAP_IDS.filter(id => MAPS[id].mode === 'survival').length} maps
             </button>
           </div>
           <p className="sub">{mapCategory === 'ghost'
             ? 'Hide from the hunter, complete objectives and escape.'
-            : 'Play alone or as a group: forage, hunt wildlife, eat, craft tools and build a camp.'}</p>
+            : 'Choose Wildwood or explore a stylized Kathmandu with neighborhoods, markets, monsoon weather and community events.'}</p>
           <div className="maps">
             {MAP_IDS.filter(id => (MAPS[id].mode ?? 'ghost') === mapCategory).map(id => (
               <button key={id} className={mine.vote === id ? 'on' : ''} onClick={() => room.send('vote', id)}>

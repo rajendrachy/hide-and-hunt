@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { MAPS, exitDoor, Box, MapDef } from '../../shared/map';
+import { MAPS, exitDoor, Box, MapDef, worldTreesNear, WORLD_CHUNK_SIZE } from '../../shared/map';
 import { LINES_BY_LANG, LineId, Lang, CHARS, SURVIVAL_CHARS } from '../../shared/chars';
 import { buildCharacter, animate, Rig } from './characters';
 import { step, CFG } from '../../shared/rules';
@@ -55,22 +55,34 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(theme.sky);
-  const fog = new THREE.Fog(theme.sky, 4, 24); scene.fog = fog;
-  const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 60);
+  const fog = new THREE.Fog(theme.sky, 10, map.unbounded ? 110 : map.city ? 360 : 24); scene.fog = fog;
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.1, map.unbounded ? 180 : map.city ? 420 : 60);
   camera.rotation.order = 'YXZ';
   const owned: { dispose(): void }[] = [];
   const own = <T extends { dispose(): void }>(x: T) => (owned.push(x), x);
   const mat = (color: number, extra: THREE.MeshBasicMaterialParameters = {}) => own(new THREE.MeshBasicMaterial({ color, ...extra }));
   const add = <T extends THREE.Object3D>(o: T) => (scene.add(o), o);
+  const cityTraffic: { group: THREE.Group; anchorX: number; anchorZ: number; alongX: boolean; phase: number; scooter: boolean }[] = [];
 
   const staticMesh = (geos: THREE.BufferGeometry[], tex: THREE.Texture) => {
-    if (!geos.length) { tex.dispose(); return; }
+    if (!geos.length) { tex.dispose(); return null; }
     const merged = own(mergeGeometries(geos));
     geos.forEach(g => g.dispose());
-    add(new THREE.Mesh(merged, own(new THREE.MeshBasicMaterial({ map: own(tex), vertexColors: true }))));
+    return add(new THREE.Mesh(merged, own(new THREE.MeshBasicMaterial({ map: own(tex), vertexColors: true }))));
   };
-  const floor = new THREE.PlaneGeometry(80, 56, 80, 56); floor.rotateX(-Math.PI / 2); floor.translate(-3, 0, 0);
-  staticMesh([bake(floor, map)], texture(...theme.floor, 'planks'));
+  const floorSize = map.unbounded ? 320 : map.city ? 400 : 80;
+  const floor = new THREE.PlaneGeometry(floorSize, map.city ? floorSize : map.unbounded ? floorSize : 56, 1, 1);
+  floor.rotateX(-Math.PI / 2);
+  if (!map.city && !map.unbounded) floor.translate(-3, 0, 0);
+  const floorMesh = staticMesh([bake(floor, map)], texture(...theme.floor, 'planks'));
+  if (map.city) {
+    const roadGeometries = map.city.roads.map(road => {
+      const geometry = new THREE.PlaneGeometry(road.w, road.d);
+      geometry.rotateX(-Math.PI / 2); geometry.translate(road.x, 0.035, road.z);
+      return bake(geometry, map, 0.8);
+    });
+    staticMesh(roadGeometries, texture('#393e3d', '#474c4a', 'planks'));
+  }
   // West Entrance Gate frame + glowing Prep Barrier (blocks entry during Prep)
   const gateMat = mat(0x2d3a2c);
   for (const z of [-3.2, 3.2]) {
@@ -82,7 +94,33 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const prepBarrier = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.2, 3.9, 6.0)), mat(0xf0b35a, { transparent: true, opacity: 0.42, fog: false })));
   prepBarrier.position.set(-28, 1.95, 0);
   prepBarrier.visible = !survivalMode;
-  staticMesh(walls.map(b => bake(boxGeo(b), map)), texture(...theme.wall, map.id === 'forest' ? 'planks' : 'paper'));
+  staticMesh(walls.map((b, i) => bake(boxGeo(b), map, map.city ? 0.83 + (i % 5) * 0.07 : 1)), texture(...theme.wall, map.id === 'forest' ? 'planks' : 'paper'));
+  if (map.city) {
+    const roofs = walls.map(b => bake(boxGeo({ ...b, w: b.w + 0.9, d: b.d + 0.9, h: 0.35 }).translate(0, b.h, 0), map, 0.72));
+    staticMesh(roofs, texture('#57483b', '#645445', 'paper'));
+    const windowGeometry: THREE.BufferGeometry[] = [];
+    for (const building of walls) {
+      for (let y = 2.4; y < building.h - 1; y += 2.8) {
+        for (const xOffset of [-building.w * 0.24, building.w * 0.24]) {
+          const front = new THREE.PlaneGeometry(1.25, 1.35); front.translate(building.x + xOffset, y, building.z + building.d / 2 + 0.025); windowGeometry.push(bake(front, map));
+          const back = new THREE.PlaneGeometry(1.25, 1.35); back.rotateY(Math.PI); back.translate(building.x + xOffset, y, building.z - building.d / 2 - 0.025); windowGeometry.push(bake(back, map));
+        }
+        for (const zOffset of [-building.d * 0.24, building.d * 0.24]) {
+          const left = new THREE.PlaneGeometry(1.25, 1.35); left.rotateY(-Math.PI / 2); left.translate(building.x - building.w / 2 - 0.025, y, building.z + zOffset); windowGeometry.push(bake(left, map));
+          const right = new THREE.PlaneGeometry(1.25, 1.35); right.rotateY(Math.PI / 2); right.translate(building.x + building.w / 2 + 0.025, y, building.z + zOffset); windowGeometry.push(bake(right, map));
+        }
+      }
+    }
+    staticMesh(windowGeometry, texture('#263f49', '#4b6871', 'paper'));
+    const tankGeo = own(new THREE.CylinderGeometry(0.65, 0.72, 1.25, 8));
+    const tanks = add(new THREE.InstancedMesh(tankGeo, mat(0x586c70), Math.ceil(walls.length / 3)));
+    let tankIndex = 0;
+    for (const [i, building] of walls.entries()) if (i % 3 === 0) {
+      const tank = new THREE.Object3D(); tank.position.set(building.x + building.w * 0.24, building.h + 0.85, building.z);
+      tank.updateMatrix(); tanks.setMatrixAt(tankIndex++, tank.matrix);
+    }
+    tanks.count = tankIndex; tanks.instanceMatrix.needsUpdate = true;
+  }
   staticMesh(furniture.map(b => bake(boxGeo(b), map, 1.1)), texture(...theme.prop, 'planks'));
   const bench = add(new THREE.Group());
   bench.position.set(map.workshop.station.x, 0, map.workshop.station.z);
@@ -159,7 +197,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   staticMesh(wardrobeGeos, texture(...theme.hide, 'planks'));
 
   // Forest tree canopies above eye level
-  if (map.id === 'forest' || survivalMode) {
+  if (map.id === 'forest') {
     const canopies = walls.filter(b => b.w < 1 && b.d < 1).map(b => {
       const c1 = new THREE.ConeGeometry(1.7, 2.2, 7).translate(b.x, 3.8, b.z);
       const c2 = new THREE.ConeGeometry(1.25, 1.8, 7).translate(b.x, 4.9, b.z);
@@ -168,6 +206,33 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     });
     if (canopies.length) staticMesh(canopies, texture('#1d3d1b', '#122611', 'paper'));
   }
+  const treeTrunkGeo = own(new THREE.CylinderGeometry(0.28, 0.42, 1, 6));
+  const treeCanopyGeo = own(new THREE.ConeGeometry(1.35, 3.2, 7));
+  const forestTrunks = map.unbounded ? add(new THREE.InstancedMesh(treeTrunkGeo, mat(0x59402b), 900)) : null;
+  const forestCanopies = map.unbounded ? add(new THREE.InstancedMesh(treeCanopyGeo, mat(0x315b36), 900)) : null;
+  const treeTransform = new THREE.Object3D();
+  let forestChunkKey = '';
+  const updateForest = (x: number, z: number) => {
+    if (!map.unbounded || !forestTrunks || !forestCanopies) return;
+    const key = `${Math.floor(x / WORLD_CHUNK_SIZE)}:${Math.floor(z / WORLD_CHUNK_SIZE)}`;
+    if (key === forestChunkKey) return;
+    forestChunkKey = key;
+    const trees = worldTreesNear(x, z, map).slice(0, forestTrunks.instanceMatrix.count);
+    trees.forEach((tree, i) => {
+      treeTransform.position.set(tree.x, tree.h * 0.23, tree.z);
+      treeTransform.scale.set(1, tree.h * 0.42, 1);
+      treeTransform.updateMatrix();
+      forestTrunks.setMatrixAt(i, treeTransform.matrix);
+      treeTransform.position.set(tree.x, tree.h * 0.68, tree.z);
+      treeTransform.scale.set(tree.h / 6.5, tree.h / 5.2, tree.h / 6.5);
+      treeTransform.updateMatrix();
+      forestCanopies.setMatrixAt(i, treeTransform.matrix);
+    });
+    forestTrunks.count = trees.length;
+    forestCanopies.count = trees.length;
+    forestTrunks.instanceMatrix.needsUpdate = true;
+    forestCanopies.instanceMatrix.needsUpdate = true;
+  };
   // Carnival festoon bulbs along the midway booths
   if (map.id === 'carnival') {
     const bulbGeo = own(new THREE.SphereGeometry(0.11, 6, 4));
@@ -177,6 +242,97 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     for (let x = -15; x <= 15; x += 3) for (const z of [-3.75, 3.75]) {
       const b = add(new THREE.Mesh(bulbGeo, bulbMats[bi++ % bulbMats.length]));
       b.position.set(x, 2.75, z);
+    }
+  }
+  if (map.city) {
+    const brick = mat(0x9a563d), wood = mat(0x68472f), roof = mat(0x49332b), gold = mat(0xd7ac50), plaster = mat(0xe5d6bd);
+    const bodyGeo = own(new THREE.BoxGeometry(1.35, 1.2, 1.35));
+    const roofGeo = own(new THREE.ConeGeometry(1.45, 0.55, 4));
+    roofGeo.rotateY(Math.PI / 4);
+    const platformGeo = own(new THREE.CylinderGeometry(1.1, 1.25, 0.35, 12));
+    const domeGeo = own(new THREE.SphereGeometry(0.85, 12, 8));
+    const spireGeo = own(new THREE.ConeGeometry(0.18, 0.95, 6));
+    const stallTopGeo = own(new THREE.BoxGeometry(1.9, 0.16, 1.4));
+    const stallRoofGeo = own(new THREE.BoxGeometry(2.2, 0.18, 1.65));
+    const stallLegGeo = own(new THREE.BoxGeometry(0.12, 1.1, 0.12));
+    for (const landmark of map.city.landmarks) {
+      const marker = add(new THREE.Group());
+      marker.position.set(landmark.x, 0, landmark.z);
+      if (landmark.kind === 'stupa') {
+        const base = new THREE.Mesh(platformGeo, plaster); base.position.y = 0.2;
+        const dome = new THREE.Mesh(domeGeo, plaster); dome.scale.y = 0.78; dome.position.y = 1;
+        const spire = new THREE.Mesh(spireGeo, gold); spire.position.y = 2.05;
+        marker.add(base, dome, spire);
+      } else if (landmark.kind === 'market') {
+        const counter = new THREE.Mesh(stallTopGeo, wood); counter.position.y = 0.75;
+        const canopy = new THREE.Mesh(stallRoofGeo, mat(0x9f4f3d)); canopy.position.y = 1.7;
+        for (const x of [-0.82, 0.82]) for (const z of [-0.58, 0.58]) {
+          const leg = new THREE.Mesh(stallLegGeo, wood); leg.position.set(x, 0.55, z); marker.add(leg);
+        }
+        marker.add(counter, canopy);
+      } else {
+        const platform = new THREE.Mesh(own(new THREE.BoxGeometry(2.4, 0.3, 2.4)), brick); platform.position.y = 0.15;
+        const body = new THREE.Mesh(bodyGeo, wood); body.position.y = 0.95;
+        const lowerRoof = new THREE.Mesh(roofGeo, roof); lowerRoof.scale.setScalar(1.15); lowerRoof.position.y = 1.75;
+        const upperRoof = new THREE.Mesh(roofGeo, roof); upperRoof.scale.setScalar(0.82); upperRoof.position.y = 2.35;
+        const finial = new THREE.Mesh(spireGeo, gold); finial.position.y = 2.95;
+        marker.add(platform, body, lowerRoof, upperRoof, finial);
+      }
+      const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+      const g = c.getContext('2d')!;
+      g.fillStyle = 'rgba(25, 22, 18, 0.9)'; g.beginPath(); g.roundRect(4, 4, 504, 88, 20); g.fill();
+      g.strokeStyle = '#e5b866'; g.lineWidth = 4; g.stroke();
+      g.fillStyle = '#fff1ce'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(landmark.name, 256, 48, 480);
+      const tagTexture = own(new THREE.CanvasTexture(c)); tagTexture.colorSpace = THREE.SRGBColorSpace;
+      const tag = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: tagTexture, depthTest: false, fog: false })));
+      tag.scale.set(4.4, 0.82, 1); tag.position.set(0, 4, 0); tag.renderOrder = 2;
+      marker.add(tag);
+    }
+    const notice = add(new THREE.Group());
+    notice.position.set(map.city.communityBoard.x + 1.5, 0, map.city.communityBoard.z);
+    const noticePostGeo = own(new THREE.BoxGeometry(0.12, 1.65, 0.12));
+    const noticePanelGeo = own(new THREE.BoxGeometry(1.45, 0.95, 0.16));
+    const leftPost = new THREE.Mesh(noticePostGeo, wood); leftPost.position.set(-0.58, 0.82, 0);
+    const rightPost = new THREE.Mesh(noticePostGeo, wood); rightPost.position.set(0.58, 0.82, 0);
+    const panel = new THREE.Mesh(noticePanelGeo, brick); panel.position.set(0, 1.1, 0);
+    const board = new THREE.Mesh(own(new THREE.BoxGeometry(1.2, 0.72, 0.08)), plaster); board.position.set(0, 1.1, -0.1);
+    notice.add(leftPost, rightPost, panel, board);
+    const labelCanvas = document.createElement('canvas'); labelCanvas.width = 384; labelCanvas.height = 80;
+    const labelCtx = labelCanvas.getContext('2d')!;
+    labelCtx.fillStyle = '#fff1ce'; labelCtx.font = 'bold 34px sans-serif'; labelCtx.textAlign = 'center'; labelCtx.textBaseline = 'middle';
+    labelCtx.fillText('COMMUNITY BOARD', 192, 40, 360);
+    const labelTexture = own(new THREE.CanvasTexture(labelCanvas)); labelTexture.colorSpace = THREE.SRGBColorSpace;
+    const noticeLabel = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: labelTexture, depthTest: false, fog: false })));
+    noticeLabel.scale.set(2.4, 0.5, 1); noticeLabel.position.set(0, 2.15, 0); notice.add(noticeLabel);
+
+    const busBodyGeo = own(new THREE.BoxGeometry(5.2, 1.65, 2.1));
+    const busWindowGeo = own(new THREE.BoxGeometry(0.82, 0.72, 0.06));
+    const busWheelGeo = own(new THREE.CylinderGeometry(0.42, 0.42, 0.18, 8).rotateZ(Math.PI / 2));
+    const scooterBodyGeo = own(new THREE.BoxGeometry(1.35, 0.42, 0.55));
+    const scooterWheelGeo = own(new THREE.CylinderGeometry(0.28, 0.28, 0.16, 8).rotateZ(Math.PI / 2));
+    const trafficMaterials = [mat(0xc58b3d), mat(0x3e7791), mat(0xa84637), mat(0x304249), mat(0x2d2925)];
+    for (const [i, vehicle] of map.city.traffic.entries()) {
+      const group = add(new THREE.Group());
+      const scooter = vehicle.kind === 'scooter';
+      if (scooter) {
+        const body = new THREE.Mesh(scooterBodyGeo, trafficMaterials[i % trafficMaterials.length]); body.position.y = 0.65; group.add(body);
+        for (const x of [-0.48, 0.48]) {
+          const wheel = new THREE.Mesh(scooterWheelGeo, trafficMaterials[4]); wheel.position.set(x, 0.28, 0); group.add(wheel);
+        }
+      } else {
+        const body = new THREE.Mesh(busBodyGeo, trafficMaterials[i % trafficMaterials.length]); body.position.y = 1.2; group.add(body);
+        for (const x of [-1.6, -0.55, 0.55, 1.6]) {
+          const window = new THREE.Mesh(busWindowGeo, mat(0x8db8c1)); window.position.set(x, 1.45, 1.06); group.add(window);
+        }
+        for (const x of [-1.75, 1.75]) for (const z of [-0.86, 0.86]) {
+          const wheel = new THREE.Mesh(busWheelGeo, trafficMaterials[4]); wheel.position.set(x, 0.43, z); group.add(wheel);
+        }
+      }
+      const alongX = Math.abs(Math.sin(vehicle.yaw)) > 0.5;
+      group.rotation.y = alongX ? 0 : Math.PI / 2;
+      group.position.set(vehicle.x, 0, vehicle.z);
+      cityTraffic.push({ group, anchorX: vehicle.x, anchorZ: vehicle.z, alongX, phase: i * 1.7, scooter });
     }
   }
 
@@ -193,6 +349,17 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const dust = own(new THREE.BufferGeometry());
   dust.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Array.from({ length: 360 }, (_, i) => i % 3 === 1 ? Math.random() * 2.8 : (Math.random() - 0.5) * 14)), 3));
   const motes = add(new THREE.Points(dust, own(new THREE.PointsMaterial({ color: 0xffd9a8, size: 0.025, transparent: true, opacity: 0.6 }))));
+  const rainPositions = new Float32Array(360 * 3);
+  for (let i = 0; i < rainPositions.length; i += 3) {
+    rainPositions[i] = (Math.random() - 0.5) * 34;
+    rainPositions[i + 1] = Math.random() * 18;
+    rainPositions[i + 2] = (Math.random() - 0.5) * 34;
+  }
+  const rainGeo = own(new THREE.BufferGeometry());
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+  const rain = add(new THREE.Points(rainGeo, own(new THREE.PointsMaterial({ color: 0xb9d8ed, size: 0.055, transparent: true, opacity: 0.65, fog: false }))));
+  rain.frustumCulled = false;
+  rain.visible = false;
 
   // Exit door, frame & illuminated EXIT sign
   const door = add(new THREE.Mesh(own(boxGeo(exitDoor)), mat(0x7a1f28)));
@@ -612,6 +779,11 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       }
     }
     const from = { x: me.x, z: me.z };
+    if (map.unbounded && floorMesh) {
+      floorMesh.position.x = Math.floor(me.x / 48) * 48;
+      floorMesh.position.z = Math.floor(me.z / 48) * 48;
+      updateForest(me.x, me.z);
+    }
     const c = Math.cos(controls.yaw), s = Math.sin(controls.yaw);
     const mx = c * controls.jx - s * controls.jy, mz = -s * controls.jx - c * controls.jy;
     const hunter = m.role === 'hunter';
@@ -644,9 +816,26 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     lampMat.color.setHex(repaired === 0 && Math.sin(now / 130) + Math.sin(now / 47) > 1.3 ? 0x5a4020 : 0xffd9a0);
     motes.position.set(me.x, Math.sin(now / 2500) * 0.15, me.z);
     // blackout closes the view in; generators brighten range; frenzy turns the darkness red
-    const far = v.blackout ? 7 : PRESET[q].far + repaired * 1.5;
+    const worldFar = map.unbounded ? 110 : map.city ? 300 : PRESET[q].far + repaired * 1.5;
+    const far = v.blackout ? 7 : worldFar;
     fog.far = THREE.MathUtils.lerp(fog.far, far, dt * (v.blackout ? 8 : 2));
-    fog.color.setHex(v.frenzy ? 0x1c0408 : theme.sky); (scene.background as THREE.Color).copy(fog.color);
+    fog.color.setHex(v.frenzy ? 0x1c0408 : v.city?.rain ? 0x182634 : theme.sky); (scene.background as THREE.Color).copy(fog.color);
+    rain.visible = !!v.city?.rain;
+    if (rain.visible) {
+      rain.position.set(me.x, me.y, me.z);
+      const drops = rain.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < drops.count; i++) {
+        const y = drops.getY(i) - dt * 18;
+        drops.setY(i, y < 0 ? 14 + Math.random() * 4 : y);
+      }
+      drops.needsUpdate = true;
+    }
+    for (const vehicle of cityTraffic) {
+      const travel = Math.sin(now / (vehicle.scooter ? 19000 : 26000) + vehicle.phase) * 156;
+      vehicle.group.position.x = vehicle.alongX ? travel : vehicle.anchorX;
+      vehicle.group.position.z = vehicle.alongX ? vehicle.anchorZ : travel;
+      vehicle.group.rotation.y = vehicle.alongX ? (Math.cos(now / 26000 + vehicle.phase) >= 0 ? 0 : Math.PI) : (Math.cos(now / 26000 + vehicle.phase) >= 0 ? Math.PI / 2 : -Math.PI / 2);
+    }
     door.position.y = THREE.MathUtils.lerp(door.position.y, v.open ? 3.2 : 0, dt * 2);
     prepBarrier.visible = !survivalMode && v.phase === 'prep';
     if (v.open !== lastOpenSign) { lastOpenSign = v.open; drawSign(v.open); }

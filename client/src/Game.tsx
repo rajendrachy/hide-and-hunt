@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
 import { CHARS, HUNTERS, SURVIVAL_CHARS, LINES_BY_LANG, CHAT, TIPS, LineId, charRoleTask, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
-import { MAPS, exitDoor } from '../../shared/map';
+import { MAPS, exitDoor, worldTreesNear } from '../../shared/map';
 import MapArt from './MapArt';
 import { speak } from './voice';
 import { createScene, Controls } from './scene';
@@ -283,6 +283,17 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
 
   // Live mission suggestion & nearest objective compass
   const mapDef = MAPS[view.map];
+  const liveMap = mapDef.unbounded || !!mapDef.city;
+  const radarX = liveMap ? me.x - 34.5 : -37;
+  const radarZ = liveMap ? me.z - 25 : -25;
+  const radarView = `${radarX} ${radarZ} 69 50`;
+  const radarTrees = mapDef.unbounded ? worldTreesNear(me.x, me.z, mapDef) : [];
+  const cityState = view.city;
+  const cityDistrict = mapDef.city?.districts
+    .map(district => ({ district, distance: Math.hypot(me.x - district.x, me.z - district.z) }))
+    .sort((a, b) => a.distance - b.distance)[0];
+  const currentDistrict = cityDistrict && cityDistrict.distance <= cityDistrict.district.radius
+    ? cityDistrict.district.name : 'Backstreets';
   const keysLeft = Math.max(0, 3 - view.keyCount);
   const gensDone = view.gens.filter(x => x >= 1).length;
   const gensLeft = Math.max(0, 3 - gensDone);
@@ -290,12 +301,26 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   let mission = '';
   let targetPt: { x: number; z: number; label: string } | null = null;
   if (survival) {
-    mission = 'Forage, hunt, eat and build your camp!';
+    mission = mapDef.city && cityState
+      ? `Neighborhood request: donate ${cityState.questResource} (${cityState.questProgress}/3)`
+      : 'Forage, hunt, eat and build your camp!';
     const candidates = [
       ...view.survivalResources.map(([x, z, kind]) => ({ x, z, label: kind === 0 ? 'Wood' : kind === 1 ? 'Stone' : 'Berries' })),
       ...view.wildlife.map(([x, z, kind]) => ({ x, z, label: kind === 0 ? 'Deer' : 'Boar' })),
       ...view.buildSites.filter(site => site[3] === 0).map(([x, z, kind]) => ({ x, z, label: kind === 0 ? 'Campfire Blueprint' : kind === 1 ? 'Shelter Blueprint' : 'Garden Blueprint' })),
     ];
+    if (mapDef.city && cityState) {
+      const requestResource = cityState.questResource;
+      if (me.survivalInventory[requestResource] > 0) {
+        candidates.push({ ...mapDef.city.communityBoard, label: 'Community Board' });
+      } else {
+        const resourceLabel = requestResource === 'wood' ? 'Wood' : requestResource === 'stone' ? 'Stone' : 'Berries';
+        const requested = candidates.filter(candidate => candidate.label === resourceLabel);
+        if (requested.length) candidates.splice(0, candidates.length, ...requested);
+      }
+      if (me.cityCoins >= 3 || me.survivalInventory.berries > 0 || me.survivalInventory.hide > 0)
+        candidates.push({ ...mapDef.city.market, label: 'Asan Bazaar' });
+    }
     let bestD = Infinity;
     for (const candidate of candidates) {
       const d = Math.hypot(candidate.x - me.x, candidate.z - me.z);
@@ -373,7 +398,16 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <div className="hud-pill">
           <strong className="clock">{view.phase === 'prep' ? `PREP ${view.time}s` : clock}</strong>
           <span className="sep" />
-          {survival ? (
+          {survival && mapDef.city && cityState ? (
+            <ul className="tasks city-tasks">
+              <li>District <b>{currentDistrict}</b></li>
+              <li>Monsoon <b>{cityState.rain ? `Rain · ${cityState.weatherSeconds}s` : `Clear · ${cityState.weatherSeconds}s`}</b></li>
+              <li>Request <b>{cityState.questResource} · {cityState.questProgress}/3</b></li>
+              <li>Festival <b>{cityState.festivalComplete ? 'Community celebration!' : `${cityState.festivalProgress}/6 · ${cityState.festivalSeconds}s`}</b></li>
+              <li>Reputation <b>{cityState.reputation}</b></li>
+              <li>Rupees <b>{me.cityCoins}</b></li>
+            </ul>
+          ) : survival ? (
             <span>❤️ {me.health} · Hunger {me.hunger}</span>
           ) : !hunter ? (
             <span>{'❤️'.repeat(me.lives)}{'🖤'.repeat(Math.max(0, 3 - me.lives))} ({me.hits}/6)</span>
@@ -399,9 +433,19 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         </div>
       </header>
 
+      {showMap && (
+        <section className="city-map-panel" aria-label="World map">
+          <button className="city-map-close" onClick={() => setShowMap(false)} aria-label="Close map">×</button>
+          <strong>{mapDef.name}</strong>
+          <MapArt id={view.map} />
+          {mapDef.city && <small>Stylized map inspired by real Kathmandu landmarks; districts are connected by walkable streets.</small>}
+          {mapDef.city && <ul>{mapDef.city.landmarks.map(landmark => <li key={landmark.name}>{landmark.name}</li>)}</ul>}
+        </section>
+      )}
+
       <aside className="hud-left">
         <div className="mission-card">
-          <span className="m-tag">{survival ? 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
+          <span className="m-tag">{survival ? mapDef.city ? `${currentDistrict.toUpperCase()} · KATHMANDU` : 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
           <strong>{mission}</strong>
           {!hunter && !survival && <span className="m-role">{charRoleTask(view.players.find(p => p.id === me.id)?.char ?? '')}</span>}
           {survival
@@ -409,7 +453,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             : <div className="work-bar"><i style={{ width: `${view.workPct}%` }} /></div>}
           {compass && <span className="m-compass">{compass}</span>}
           {!survival && me.item && <span className="m-item">{me.item === 'stick' ? '🪵 Stick Ready (Blocks 1 hit)' : '🛡️ Shield Ready (Blocks 1 hit)'}</span>}
-          {survival && <span className="m-item">Bag · {me.survivalInventory.wood} wood · {me.survivalInventory.stone} stone · {me.survivalInventory.berries} berries · {me.survivalInventory.meat} meat · {me.survivalInventory.hide} hide</span>}
+          {survival && <span className="m-item">Bag · {me.survivalInventory.wood} wood · {me.survivalInventory.stone} stone · {me.survivalInventory.berries} berries · {me.survivalInventory.meat} meat · {me.survivalInventory.hide} hide{mapDef.city ? ` · ${me.cityCoins} rupees` : ''}</span>}
           {!hunter && !survival && <span className="m-item">Workshop · {me.materials.scrap} scrap / {me.materials.cloth} cloth</span>}
           {survival && (
             <div className="food-actions">
@@ -473,6 +517,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             </span>
           </div>
         )}
+        {survival && mapDef.city && cityState && (
+          <div className={`round-event city-event ${cityState.rain ? 'rain' : ''}`} role="status">
+            <strong>{cityState.rain ? `MONSOON RAIN · ${cityState.weatherSeconds}s` : `KATHMANDU CITY · ${currentDistrict}`}</strong>
+            <span>{cityState.festivalComplete ? 'Festival preparations complete! Your team earned a reward.' : cityState.festivalSeconds > 0 ? `Festival preparations · donate at the community board (${cityState.festivalProgress}/6)` : 'Festival event complete for this run'}</span>
+          </div>
+        )}
         {view.phase === 'prep' && (
           <>
             <div className="prep-countdown" role="timer" aria-label={`Preparation ends in ${view.time} seconds`}>
@@ -480,7 +530,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               <strong>{view.time}</strong>
               <span>SECONDS</span>
             </div>
-            <p className="banner">{survival ? 'Plan your camp and explore the woods together!' : hunter ? 'Wait for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>
+            <p className="banner">{survival ? mapDef.city ? 'Explore Kathmandu, gather supplies and help your neighborhood!' : 'Plan your camp and explore the woods together!' : hunter ? 'Wait for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>
           </>
         )}
         {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}
@@ -554,10 +604,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       )}
 
       {!spectator && (
-        <svg viewBox="-37 -25 69 50" className="radar" aria-label="Tactical Radar">
-          <rect x="-37" y="-25" width="69" height="50" fill="#0d0b16cc" />
-          <rect x="-36" y="-24" width="8" height="48" fill="#17241988" />
+        <svg viewBox={radarView} className="radar" aria-label="Tactical Radar">
+          <rect x={radarX} y={radarZ} width="69" height="50" fill="#0d0b16cc" />
+          {mapDef.city?.roads.map((road, i) => <rect key={`road-${i}`} x={road.x - road.w / 2} y={road.z - road.d / 2} width={road.w} height={road.d} fill="#515857" />)}
           {mapDef.walls.map((w, i) => <rect key={i} x={w.x - w.w / 2} y={w.z - w.d / 2} width={w.w} height={w.d} fill="#4b4368" />)}
+          {radarTrees.map((tree, i) => <circle key={`tree-${i}`} cx={tree.x} cy={tree.z} r="1" fill="#315c37" />)}
+          {mapDef.city?.landmarks.map((landmark, i) => <circle key={`landmark-${i}`} cx={landmark.x} cy={landmark.z} r="1.7" fill={landmark.kind === 'market' ? '#ffd34d' : '#f29b62'} />)}
           {!survival && <rect x={exitDoor.x - 0.5} y="-3" width="1" height="6" fill={view.open ? '#7ddf8a' : '#ff4d5a'} />}
           {!survival && !hunter && view.keys.map((k, i) => <circle key={'k' + i} cx={k[0]} cy={k[1]} r="0.55" fill="#ffd34d" />)}
           {mapDef.generators.map((g, i) => <circle key={'g' + i} cx={g.x} cy={g.z} r="0.7" fill={view.gens[i] >= 1 ? '#7ddf8a' : '#ff9f43'} />)}

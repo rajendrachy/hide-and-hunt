@@ -1,5 +1,5 @@
 /** All match rules. Pure logic, no networking, so it can be tested directly. */
-import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt, CraftingMaterial, SurvivalResourceKind, WildlifeKind, StructureKind, BuildSite } from '../shared/map';
+import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt, CraftingMaterial, SurvivalResourceKind, WildlifeKind, StructureKind, BuildSite, WORLD_CHUNK_SIZE, worldResourcesInChunk, worldAnimalsInChunk } from '../shared/map';
 import { HUNTERS, LineId, SURVIVAL_CHARS } from '../shared/chars';
 import { CFG, CHARS, step, Input, Move } from '../shared/rules';
 import { DEFAULT_LOADOUT } from '../shared/cosmetics';
@@ -13,6 +13,7 @@ export type Player = Move & {
   cosmetics: CosmeticLoadout;
   materials: { scrap: number; cloth: number };
   survivalInventory: { wood: number; stone: number; berries: number; meat: number; hide: number };
+  cityCoins: number;
   health: number; hunger: number; hatchet: boolean; spear: boolean; huntProgress: number;
   input: Input; usePressed: boolean; spot: number; captureLeft: number; captures: number;
   rescue: number; abilityLeft: number; cooldown: number; trapCd: number; attackCd: number;
@@ -22,9 +23,11 @@ export type Say = { id: string; line: LineId };
 export type Noise = { x: number; z: number; t: number };
 export type Phase = 'lobby' | 'prep' | 'playing' | 'results';
 type MatchEvent = 'second-wind' | 'hunter-rush' | 'echoing-footsteps';
-type SurvivalResource = Pt & { kind: SurvivalResourceKind; amount: number; taken: boolean };
-type Wildlife = Pt & { kind: WildlifeKind; alive: boolean };
+type SurvivalResource = Pt & { kind: SurvivalResourceKind; amount: number; taken: boolean; worldChunk?: string };
+type Wildlife = Pt & { kind: WildlifeKind; alive: boolean; worldChunk?: string };
 type Structure = BuildSite & { built: boolean };
+type CityQuestResource = 'berries' | 'wood' | 'stone';
+const CITY_QUESTS: CityQuestResource[] = ['berries', 'wood', 'stone'];
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z);
 /** Blocks captures and interactions through walls via exact 2D segment-vs-AABB intersection. */
@@ -85,6 +88,16 @@ export class Game {
   private eventRandom: () => number = Math.random;
   private eventNoiseClock = 0;
   private gardenClock = 45;
+  private cityRain = false;
+  private cityWeatherTime = 45;
+  private cityQuestIndex = 0;
+  private cityQuestProgress = 0;
+  private cityReputation = 0;
+  private festivalTime = 100;
+  private festivalProgress = 0;
+  private festivalComplete = false;
+  private worldChunkStates = new Map<string, { resources: SurvivalResource[]; animals: Wildlife[] }>();
+  private activeWorldChunks = new Set<string>();
   private brains = new Map<string, AiBrain>();
   catchRoll: () => number = Math.random;
   get frenzy() { return this.phase === 'playing' && this.time <= CFG.frenzy; }
@@ -105,6 +118,7 @@ export class Game {
       cosmetics: { ...DEFAULT_LOADOUT },
       materials: { scrap: 0, cloth: 0 },
       survivalInventory: { wood: 0, stone: 0, berries: 0, meat: 0, hide: 0 },
+      cityCoins: 0,
       health: 100, hunger: 100, hatchet: false, spear: false, huntProgress: 0,
       stamina: 100, tired: false, input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0,
       rescue: 0, abilityLeft: 0, cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, prompt: '', progress: 0,
@@ -125,6 +139,33 @@ export class Game {
     if (this.phase === 'prep' || this.phase === 'playing') this.checkEnd();
   }
   get list() { return [...this.players.values()]; }
+
+  private updateWorldChunks() {
+    if (!this.map.unbounded) return;
+    const needed = new Set<string>();
+    for (const player of this.list.filter(p => p.role === 'survivor' && p.status === 'active')) {
+      const cx = Math.floor(player.x / WORLD_CHUNK_SIZE), cz = Math.floor(player.z / WORLD_CHUNK_SIZE);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) needed.add(`${cx + dx}:${cz + dz}`);
+    }
+    for (const key of this.activeWorldChunks) if (!needed.has(key)) {
+      this.survivalResources = this.survivalResources.filter(resource => resource.worldChunk !== key);
+      this.wildlife = this.wildlife.filter(animal => animal.worldChunk !== key);
+    }
+    for (const key of needed) if (!this.activeWorldChunks.has(key)) {
+      let state = this.worldChunkStates.get(key);
+      if (!state) {
+        const [cx, cz] = key.split(':').map(Number);
+        state = {
+          resources: worldResourcesInChunk(cx, cz, this.map).map(resource => ({ ...resource, taken: false, worldChunk: key })),
+          animals: worldAnimalsInChunk(cx, cz, this.map).map(animal => ({ ...animal, alive: true, worldChunk: key })),
+        };
+        this.worldChunkStates.set(key, state);
+      }
+      this.survivalResources.push(...state.resources);
+      this.wildlife.push(...state.animals);
+    }
+    this.activeWorldChunks = needed;
+  }
 
   setInput(id: string, m: any) {
     const p = this.players.get(id);
@@ -275,6 +316,7 @@ export class Game {
           z: spawn.z + (Math.floor(i / 4) - 1) * 1.2, y: 0, vy: 0, stamina: 100, tired: false,
           input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0, rescue: 0, abilityLeft: 0,
           cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 0,
+          cityCoins: 0,
           materials: { scrap: 0, cloth: 0 }, survivalInventory: { wood: 0, stone: 0, berries: 0, meat: 0, hide: 0 },
           health: 100, hunger: 100, hatchet: false, spear: false, huntProgress: 0,
           prompt: '', progress: 0, rescued: 0, repaired: 0, caught: 0,
@@ -322,7 +364,18 @@ export class Game {
     this.survivalResources = this.map.survival?.resources.map(resource => ({ ...resource, taken: false })) ?? [];
     this.wildlife = this.map.survival?.animals.map(animal => ({ ...animal, alive: true })) ?? [];
     this.structures = this.map.survival?.buildSites.map(site => ({ ...site, built: false })) ?? [];
+    this.worldChunkStates.clear();
+    this.activeWorldChunks.clear();
+    this.updateWorldChunks();
     this.gardenClock = 45;
+    this.cityRain = false;
+    this.cityWeatherTime = 45;
+    this.cityQuestIndex = 0;
+    this.cityQuestProgress = 0;
+    this.cityReputation = 0;
+    this.festivalTime = 100;
+    this.festivalProgress = 0;
+    this.festivalComplete = false;
     this.bellCds = this.map.bells.map(() => 0);
     this.bellRing = 0;
     this.flashes = [];
@@ -390,6 +443,7 @@ export class Game {
       }
     }
     if (this.phase === 'playing' && this.map.mode === 'survival') {
+      this.updateWorldChunks();
       this.gardenClock -= dt;
       if (this.gardenClock <= 0) {
         this.gardenClock = 45;
@@ -397,6 +451,14 @@ export class Game {
           if (!this.survivalResources.some(r => !r.taken && r.kind === 'berries' && dist(r, garden) < 0.5))
             this.survivalResources.push({ x: garden.x, z: garden.z, kind: 'berries', amount: 2, taken: false });
         }
+      }
+      if (this.map.city) {
+        this.cityWeatherTime -= dt;
+        if (this.cityWeatherTime <= 0) {
+          this.cityRain = !this.cityRain;
+          this.cityWeatherTime = this.cityRain ? 30 : 48;
+        }
+        if (!this.festivalComplete && this.festivalTime > 0) this.festivalTime = Math.max(0, this.festivalTime - dt);
       }
     }
     this.noiseClock -= dt;
@@ -465,7 +527,7 @@ export class Game {
       if (this.map.mode === 'survival') {
         if (this.phase === 'playing') this.tickSurvival(p, dt);
         if (p.health <= 0) continue;
-        this.survivalUse(p, dt, moving);
+        this.survivalUse(p, dt, moving, pressed);
       } else if (hunter) this.hunterUse(p, pressed); else this.survivorUse(p, pressed, dt, moving);
     }
     this.checkEnd();
@@ -585,14 +647,72 @@ export class Game {
   }
 
   private tickSurvival(p: Player, dt: number) {
-    p.hunger = Math.max(0, p.hunger - dt * 0.25);
+    const city = this.map.city;
+    const covered = !!city && (
+      city.coveredPlaces.some(place => this.near(p, place, place.radius))
+      || this.structures.some(s => s.built && s.kind === 'shelter' && this.near(p, s, 3))
+    );
+    const raining = !!city && this.cityRain;
+    const flooded = raining && !covered && city!.floodZones.some(zone => dist(p, zone) < zone.radius)
+      && !this.structures.some(s => s.built && s.kind === 'shelter' && this.near(p, s, 5));
+    p.hunger = Math.max(0, p.hunger - dt * (raining && !covered ? 0.4 : 0.25));
+    if (flooded) p.health = Math.max(0, p.health - dt * 1.2);
     if (p.hunger <= 0) p.health = Math.max(0, p.health - dt * 4);
     else if (this.structures.some(s => s.built && s.kind === 'shelter' && this.near(p, s, 3)))
       p.health = Math.min(100, p.health + dt * 1.5);
     if (p.health <= 0) p.status = 'out';
   }
 
-  private survivalUse(p: Player, dt: number, moving: boolean) {
+  private survivalUse(p: Player, dt: number, moving: boolean, pressed: boolean) {
+    const city = this.map.city;
+    if (city && this.near(city.market, p, 2.4)) {
+      p.prompt = 'Bazaar: trade berries/hide or buy dal bhat · E';
+      if (pressed) {
+        if (p.survivalInventory.berries > 0) {
+          p.survivalInventory.berries--;
+          p.cityCoins += 2;
+          p.prompt = 'Sold berries · +2 rupees';
+        } else if (p.survivalInventory.hide > 0) {
+          p.survivalInventory.hide--;
+          p.cityCoins += 4;
+          p.prompt = 'Sold hide · +4 rupees';
+        } else if (p.cityCoins >= 3) {
+          p.cityCoins -= 3;
+          p.hunger = Math.min(100, p.hunger + 55);
+          p.prompt = 'Bought dal bhat · hunger restored';
+        } else {
+          p.prompt = 'Market needs berries or hide to trade; dal bhat costs 3 rupees';
+        }
+      }
+      return;
+    }
+    if (city && this.near(city.communityBoard, p, 2.4)) {
+      const resource = CITY_QUESTS[this.cityQuestIndex % CITY_QUESTS.length];
+      p.prompt = `Community request: donate ${resource} (${this.cityQuestProgress}/3) · E`;
+      if (pressed && p.survivalInventory[resource] > 0) {
+        p.survivalInventory[resource]--;
+        this.cityQuestProgress++;
+        if (!this.festivalComplete && this.festivalTime > 0) {
+          this.festivalProgress++;
+          if (this.festivalProgress >= 6) {
+            this.festivalComplete = true;
+            this.cityReputation++;
+            for (const player of this.list.filter(player => player.role === 'survivor')) player.cityCoins += 5;
+            p.prompt = 'Festival preparations complete · team earned 5 rupees!';
+          }
+        }
+        if (this.cityQuestProgress >= 3) {
+          this.cityQuestProgress = 0;
+          this.cityQuestIndex = (this.cityQuestIndex + 1) % CITY_QUESTS.length;
+          this.cityReputation++;
+          p.cityCoins += 5;
+          if (!p.prompt.startsWith('Festival preparations')) p.prompt = 'Neighborhood request complete · +1 reputation, +5 rupees';
+        }
+      } else if (pressed) {
+        p.prompt = `Bring ${resource} to the community board`;
+      }
+      return;
+    }
     const resource = this.survivalResources.find(r => !r.taken && this.near(r, p, 1.8));
     if (resource) {
       resource.taken = true;
@@ -755,7 +875,7 @@ export class Game {
         rooted: me.rooted > 0, invuln: me.invuln > 0, haste: me.role === 'survivor' && me.invuln > CFG.rescueInvuln - 1.5,
         item: me.item, flares: me.flares, materials: { ...me.materials },
         workshopOpen: playing && !hunter && me.status === 'active' && this.near(me, this.map.workshop.station, 3.2),
-        health: Math.ceil(me.health), hunger: Math.ceil(me.hunger), survivalInventory: { ...me.survivalInventory },
+        health: Math.ceil(me.health), hunger: Math.ceil(me.hunger), survivalInventory: { ...me.survivalInventory }, cityCoins: me.cityCoins,
         hatchet: me.hatchet, spear: me.spear,
         buildSite: this.map.mode === 'survival' && playing && me.status === 'active'
           ? this.structures.find(s => !s.built && this.near(me, s, 2.2))?.kind ?? '' : '',
@@ -774,12 +894,22 @@ export class Game {
       keys: hunter ? [] : this.keys.filter(k => !k.taken).map(k => [k.x, k.z]),
       items: hunter ? [] : this.items.filter(it => !it.taken).map(it => [it.x, it.z, it.kind === 'stick' ? 0 : 1]),
       materials: !playing || hunter ? [] : this.materials.filter(it => !it.taken).map(it => [it.x, it.z, it.kind === 'scrap' ? 0 : 1]),
-      survivalResources: !playing || this.map.mode !== 'survival' ? [] : this.survivalResources.filter(r => !r.taken)
+      survivalResources: !playing || this.map.mode !== 'survival' ? [] : this.survivalResources.filter(r => !r.taken && dist(r, me) < 100)
         .map(r => [r.x, r.z, r.kind === 'wood' ? 0 : r.kind === 'stone' ? 1 : 2, r.amount]),
-      wildlife: this.map.mode !== 'survival' ? [] : this.wildlife.filter(a => a.alive).map(a => [a.x, a.z, a.kind === 'deer' ? 0 : 1]),
+      wildlife: this.map.mode !== 'survival' ? [] : this.wildlife.filter(a => a.alive && dist(a, me) < 100).map(a => [a.x, a.z, a.kind === 'deer' ? 0 : 1]),
       buildSites: this.map.mode !== 'survival' ? [] : this.structures.map(s => [s.x, s.z, s.kind === 'campfire' ? 0 : s.kind === 'shelter' ? 1 : 2, s.built ? 1 : 0]),
       structures: this.map.mode !== 'survival' ? [] : this.structures.filter(s => s.built)
         .map(s => [s.x, s.z, s.kind === 'campfire' ? 0 : s.kind === 'shelter' ? 1 : 2]),
+      city: this.map.city ? {
+        rain: this.cityRain,
+        weatherSeconds: Math.ceil(this.cityWeatherTime),
+        questResource: CITY_QUESTS[this.cityQuestIndex % CITY_QUESTS.length],
+        questProgress: this.cityQuestProgress,
+        reputation: this.cityReputation,
+        festivalSeconds: Math.ceil(this.festivalTime),
+        festivalProgress: this.festivalProgress,
+        festivalComplete: this.festivalComplete,
+      } : null,
       bells: this.map.bells.map((b, i) => [b.x, b.z, (this.bellCds[i] ?? 0) > 0 ? 1 : 0]),
       flashes: this.flashes.map(f => [f.x, f.z, +(1.5 - f.t).toFixed(2)]),
       traps: this.traps.filter(t => hunter || spectator || dist(t, me) < 3).map(t => [t.x, t.z, t.y ?? 0]),

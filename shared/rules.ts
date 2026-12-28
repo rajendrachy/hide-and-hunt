@@ -1,4 +1,4 @@
-import { MapDef, Box, exitDoor, BOUNDS } from './map';
+import { MapDef, Box, exitDoor, BOUNDS, worldTreesNear } from './map';
 
 export const R = 0.4;
 export const CFG = {
@@ -51,10 +51,11 @@ export function step(p: Move, mx: number, mz: number, speed: number, dt: number,
     p.y = gY;
   }
   const boxes = [
-    ...(p.y >= 3.0 ? [] : map.walls),
+    ...(p.y >= 3.0 && !map.city ? [] : map.walls),
+    ...(p.y >= 3.0 ? [] : worldTreesNear(p.x, p.z, map)),
     ...(p.y > 0.35 ? [] : map.furniture),
-    ...(doorOpen || p.y >= 3.0 ? [] : [exitDoor]),
-    ...(prep ? [westGate] : []),
+    ...(doorOpen || p.y >= 3.0 || map.mode === 'survival' ? [] : [exitDoor]),
+    ...(prep && map.mode !== 'survival' ? [westGate] : []),
   ];
   for (const b of boxes) {
     const nx = Math.max(b.x - b.w / 2, Math.min(p.x, b.x + b.w / 2));
@@ -67,6 +68,9 @@ export function step(p: Move, mx: number, mz: number, speed: number, dt: number,
       if (ox < oz) p.x += Math.sign(p.x - b.x || 1) * ox; else p.z += Math.sign(p.z - b.z || 1) * oz;
     }
   }
-  p.x = Math.max(BOUNDS.minX + R, Math.min(p.x, doorOpen ? BOUNDS.maxX + 2 : BOUNDS.maxX - R));
-  p.z = Math.max(BOUNDS.minZ + R, Math.min(p.z, BOUNDS.maxZ - R));
+  if (!map.unbounded) {
+    const bounds = map.bounds ?? BOUNDS;
+    p.x = Math.max(bounds.minX + R, Math.min(p.x, doorOpen ? bounds.maxX + 2 : bounds.maxX - R));
+    p.z = Math.max(bounds.minZ + R, Math.min(p.z, bounds.maxZ - R));
+  }
 }
