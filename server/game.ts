@@ -1,6 +1,6 @@
 /** All match rules. Pure logic, no networking, so it can be tested directly. */
-import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt, CraftingMaterial, SurvivalResourceKind, WildlifeKind, StructureKind, BuildSite, WORLD_CHUNK_SIZE, worldResourcesInChunk, worldAnimalsInChunk } from '../shared/map';
-import { HUNTERS, LineId, SURVIVAL_CHARS } from '../shared/chars';
+import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt, CraftingMaterial, SurvivalResourceKind, WildlifeKind, StructureKind, BuildSite, WORLD_CHUNK_SIZE, worldResourcesInChunk, worldAnimalsInChunk, worldEnemiesInChunk } from '../shared/map';
+import { HUNTERS, LineId, SURVIVAL_CHARS, ThreatBark } from '../shared/chars';
 import { CFG, CHARS, step, Input, Move } from '../shared/rules';
 import { DEFAULT_LOADOUT } from '../shared/cosmetics';
 import type { CosmeticLoadout } from '../shared/cosmetics';
@@ -25,6 +25,10 @@ export type Phase = 'lobby' | 'prep' | 'playing' | 'results';
 type MatchEvent = 'second-wind' | 'hunter-rush' | 'echoing-footsteps';
 type SurvivalResource = Pt & { kind: SurvivalResourceKind; amount: number; taken: boolean; worldChunk?: string };
 type Wildlife = Pt & { kind: WildlifeKind; alive: boolean; worldChunk?: string };
+type Threat = Move & {
+  id: string; kind: 'bandit'; health: number; alive: boolean; attackCd: number; homeX: number; homeZ: number;
+  yaw: number; targetId: string; bark: ThreatBark; barkSeq: number; barkCooldown: number; worldChunk?: string;
+};
 type Structure = BuildSite & { built: boolean };
 type CityQuestResource = 'berries' | 'wood' | 'stone';
 const CITY_QUESTS: CityQuestResource[] = ['berries', 'wood', 'stone'];
@@ -64,6 +68,7 @@ export class Game {
   materials: (Pt & { kind: CraftingMaterial; taken: boolean })[] = [];
   survivalResources: SurvivalResource[] = [];
   wildlife: Wildlife[] = [];
+  enemies: Threat[] = [];
   structures: Structure[] = [];
   bellCds: number[] = [0, 0, 0];
   bellRing = 0;
@@ -96,7 +101,7 @@ export class Game {
   private festivalTime = 100;
   private festivalProgress = 0;
   private festivalComplete = false;
-  private worldChunkStates = new Map<string, { resources: SurvivalResource[]; animals: Wildlife[] }>();
+  private worldChunkStates = new Map<string, { resources: SurvivalResource[]; animals: Wildlife[]; enemies: Threat[] }>();
   private activeWorldChunks = new Set<string>();
   private brains = new Map<string, AiBrain>();
   catchRoll: () => number = Math.random;
@@ -106,6 +111,46 @@ export class Game {
     if (Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2.2) return false;
     const high = (a.y ?? 0) >= 3.0 && (b.y ?? 0) >= 3.0;
     return dist(a, b) < r && (high || clearLine(a, b, this.map.walls));
+  }
+  private shout(enemy: Threat, bark: ThreatBark) {
+    enemy.bark = bark;
+    enemy.barkSeq++;
+    enemy.barkCooldown = 7;
+  }
+  private tickEnemies(dt: number) {
+    if (this.phase !== 'playing') return;
+    for (const enemy of this.enemies) {
+      if (!enemy.alive) continue;
+      enemy.attackCd = Math.max(0, enemy.attackCd - dt);
+      enemy.barkCooldown = Math.max(0, enemy.barkCooldown - dt);
+      const target = this.list
+        .filter(player => player.role === 'survivor' && player.status === 'active')
+        .sort((a, b) => dist(a, enemy) - dist(b, enemy))[0];
+      let mx = 0, mz = 0;
+      if (target && dist(target, enemy) < 16) {
+        const dx = target.x - enemy.x, dz = target.z - enemy.z;
+        const distance = Math.hypot(dx, dz) || 1;
+        enemy.yaw = Math.atan2(dx, dz);
+        if (enemy.targetId !== target.id && enemy.barkCooldown <= 0) this.shout(enemy, 'taunt');
+        enemy.targetId = target.id;
+        if (distance <= 1.65) {
+          if (enemy.attackCd <= 0 && target.invuln <= 0) {
+            target.health = Math.max(0, target.health - 10);
+            target.invuln = 0.65;
+            enemy.attackCd = 1.6;
+            if (enemy.barkCooldown <= 0) this.shout(enemy, 'taunt');
+          }
+        } else {
+          mx = dx / distance; mz = dz / distance;
+        }
+      } else {
+        enemy.targetId = '';
+        const dx = enemy.homeX - enemy.x, dz = enemy.homeZ - enemy.z;
+        const distance = Math.hypot(dx, dz);
+        if (distance > 1.2) { mx = dx / distance; mz = dz / distance; enemy.yaw = Math.atan2(dx, dz); }
+      }
+      step(enemy, mx, mz, 2.8, dt, this.doorOpen, this.map);
+    }
   }
   say(p: Player, line: LineId) { this.says.push({ id: p.id, line }); }
   setHunter(id: string, v: unknown) { const p = this.players.get(id); if (p && HUNTERS.some(h => h.id === v)) p.hunter = String(v); }
@@ -150,6 +195,7 @@ export class Game {
     for (const key of this.activeWorldChunks) if (!needed.has(key)) {
       this.survivalResources = this.survivalResources.filter(resource => resource.worldChunk !== key);
       this.wildlife = this.wildlife.filter(animal => animal.worldChunk !== key);
+      this.enemies = this.enemies.filter(enemy => enemy.worldChunk !== key);
     }
     for (const key of needed) if (!this.activeWorldChunks.has(key)) {
       let state = this.worldChunkStates.get(key);
@@ -158,11 +204,16 @@ export class Game {
         state = {
           resources: worldResourcesInChunk(cx, cz, this.map).map(resource => ({ ...resource, taken: false, worldChunk: key })),
           animals: worldAnimalsInChunk(cx, cz, this.map).map(animal => ({ ...animal, alive: true, worldChunk: key })),
+          enemies: worldEnemiesInChunk(cx, cz, this.map).map((enemy, i) => ({
+            ...enemy, id: `${key}:bandit-${i}`, y: 0, vy: 0, health: 75, alive: true, attackCd: 0,
+            homeX: enemy.x, homeZ: enemy.z, yaw: 0, targetId: '', bark: 'taunt', barkSeq: 0, barkCooldown: 0, worldChunk: key,
+          })),
         };
         this.worldChunkStates.set(key, state);
       }
       this.survivalResources.push(...state.resources);
       this.wildlife.push(...state.animals);
+      this.enemies.push(...state.enemies);
     }
     this.activeWorldChunks = needed;
   }
@@ -363,6 +414,10 @@ export class Game {
     this.materials = this.map.workshop.materials.map(material => ({ ...material, taken: false }));
     this.survivalResources = this.map.survival?.resources.map(resource => ({ ...resource, taken: false })) ?? [];
     this.wildlife = this.map.survival?.animals.map(animal => ({ ...animal, alive: true })) ?? [];
+    this.enemies = (this.map.survival?.enemies ?? []).map((enemy, i) => ({
+      ...enemy, id: `bandit-${i}`, y: 0, vy: 0, health: 75, alive: true, attackCd: 0,
+      homeX: enemy.x, homeZ: enemy.z, yaw: 0, targetId: '', bark: 'taunt', barkSeq: 0, barkCooldown: 0,
+    }));
     this.structures = this.map.survival?.buildSites.map(site => ({ ...site, built: false })) ?? [];
     this.worldChunkStates.clear();
     this.activeWorldChunks.clear();
@@ -387,7 +442,7 @@ export class Game {
     this.blackout = 0; this.nextBlackout = 45 + random() * 30;
     this.event = ''; this.eventTime = 0; this.nextEvent = 35 + random() * 30;
     this.eventRandom = random; this.eventNoiseClock = 0;
-    this.phase = 'prep'; this.time = CFG.prep;
+    this.phase = 'prep'; this.time = this.map.mode === 'survival' ? CFG.survivalPrep : CFG.prep;
     return true;
   }
 
@@ -444,6 +499,7 @@ export class Game {
     }
     if (this.phase === 'playing' && this.map.mode === 'survival') {
       this.updateWorldChunks();
+      this.tickEnemies(dt);
       this.gardenClock -= dt;
       if (this.gardenClock <= 0) {
         this.gardenClock = 45;
@@ -664,6 +720,25 @@ export class Game {
   }
 
   private survivalUse(p: Player, dt: number, moving: boolean, pressed: boolean) {
+    const enemy = this.enemies.find(candidate => candidate.alive && this.near(candidate, p, 2.4));
+    if (enemy) {
+      p.prompt = p.spear ? 'Strike bandit with spear' : p.hatchet ? 'Strike bandit with hatchet' : 'Strike bandit (craft a spear for more damage)';
+      if (pressed && p.attackCd <= 0) {
+        p.attackCd = 0.55;
+        enemy.health = Math.max(0, enemy.health - (p.spear ? 35 : p.hatchet ? 22 : 12));
+        if (enemy.health <= 0) {
+          enemy.alive = false;
+          p.survivalInventory.wood += 2;
+          p.survivalInventory.hide++;
+          p.prompt = 'Bandit defeated · +2 wood, +1 hide';
+          this.shout(enemy, 'defeated');
+        } else {
+          p.prompt = `Bandit hit · ${enemy.health} HP remaining`;
+          if (enemy.barkCooldown <= 0) this.shout(enemy, 'hurt');
+        }
+      }
+      return;
+    }
     const city = this.map.city;
     if (city && this.near(city.market, p, 2.4)) {
       p.prompt = 'Bazaar: trade berries/hide or buy dal bhat · E';
@@ -897,6 +972,10 @@ export class Game {
       survivalResources: !playing || this.map.mode !== 'survival' ? [] : this.survivalResources.filter(r => !r.taken && dist(r, me) < 100)
         .map(r => [r.x, r.z, r.kind === 'wood' ? 0 : r.kind === 'stone' ? 1 : 2, r.amount]),
       wildlife: this.map.mode !== 'survival' ? [] : this.wildlife.filter(a => a.alive && dist(a, me) < 100).map(a => [a.x, a.z, a.kind === 'deer' ? 0 : 1]),
+      enemies: this.map.mode !== 'survival' ? [] : this.enemies.filter(enemy => dist(enemy, me) < 100).map(enemy => ({
+        id: enemy.id, x: +enemy.x.toFixed(2), z: +enemy.z.toFixed(2), y: +enemy.y.toFixed(2), yaw: enemy.yaw,
+        health: enemy.health, alive: enemy.alive, bark: enemy.bark, barkSeq: enemy.barkSeq,
+      })),
       buildSites: this.map.mode !== 'survival' ? [] : this.structures.map(s => [s.x, s.z, s.kind === 'campfire' ? 0 : s.kind === 'shelter' ? 1 : 2, s.built ? 1 : 0]),
       structures: this.map.mode !== 'survival' ? [] : this.structures.filter(s => s.built)
         .map(s => [s.x, s.z, s.kind === 'campfire' ? 0 : s.kind === 'shelter' ? 1 : 2]),

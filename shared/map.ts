@@ -8,9 +8,10 @@ export type SurvivalResourceKind = 'wood' | 'stone' | 'berries';
 export type SurvivalResourceSpawn = Pt & { kind: SurvivalResourceKind; amount: number };
 export type WildlifeKind = 'deer' | 'boar';
 export type WildlifeSpawn = Pt & { kind: WildlifeKind };
+export type EnemySpawn = Pt & { kind: 'bandit' };
 export type StructureKind = 'campfire' | 'shelter' | 'garden';
 export type BuildSite = Pt & { kind: StructureKind };
-export type SurvivalDef = { spawn: Pt; resources: SurvivalResourceSpawn[]; animals: WildlifeSpawn[]; buildSites: BuildSite[] };
+export type SurvivalDef = { spawn: Pt; resources: SurvivalResourceSpawn[]; animals: WildlifeSpawn[]; enemies: EnemySpawn[]; buildSites: BuildSite[] };
 export type CityDistrict = { name: string; x: number; z: number; radius: number };
 export type CityLandmark = { name: string; x: number; z: number; kind: 'temple' | 'stupa' | 'market' | 'heritage' };
 export type MapBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -125,6 +126,18 @@ export function worldAnimalsInChunk(cx: number, cz: number, map: MapDef): Wildli
   const z = cz * WORLD_CHUNK_SIZE + 12 + random() * (WORLD_CHUNK_SIZE - 24);
   if (!clearOfStaticSites(x, z, map, 8)) return [];
   return [{ x, z, kind: random() > 0.65 ? 'boar' : 'deer' }];
+}
+export function worldEnemiesInChunk(cx: number, cz: number, map: MapDef): EnemySpawn[] {
+  const random = chunkRandom(cx, cz, map.worldSeed ?? 1, 0x31a7f00d);
+  if ((cx !== 0 || cz !== 0) && random() > 0.38) return [];
+  let x = cx * WORLD_CHUNK_SIZE + 12 + random() * (WORLD_CHUNK_SIZE - 24);
+  let z = cz * WORLD_CHUNK_SIZE + 12 + random() * (WORLD_CHUNK_SIZE - 24);
+  for (let tries = 0; tries < 8 && !clearOfStaticSites(x, z, map, 18); tries++) {
+    x = cx * WORLD_CHUNK_SIZE + 12 + random() * (WORLD_CHUNK_SIZE - 24);
+    z = cz * WORLD_CHUNK_SIZE + 12 + random() * (WORLD_CHUNK_SIZE - 24);
+  }
+  if (!clearOfStaticSites(x, z, map, 18)) return [];
+  return [{ x, z, kind: 'bandit' }];
 }
 
 const corners = P([
@@ -345,6 +358,11 @@ export const MAPS: Record<MapId, MapDef> = {
     },
     survival: {
       spawn: { x: 0, z: 9 },
+      enemies: [
+        { x: -108, z: 0, kind: 'bandit' },
+        { x: 108, z: 0, kind: 'bandit' },
+        { x: 0, z: -108, kind: 'bandit' },
+      ],
       resources: [
         { x: -72, z: -27, kind: 'wood', amount: 2 }, { x: -108, z: 81, kind: 'wood', amount: 2 },
         { x: 108, z: 81, kind: 'wood', amount: 2 }, { x: 72, z: -90, kind: 'wood', amount: 2 },
@@ -383,6 +401,7 @@ export const MAPS: Record<MapId, MapDef> = {
     worldSeed: 8848,
     survival: {
       spawn: { x: 0, z: 10 },
+      enemies: [],
       resources: [
         { x: -24, z: 3, kind: 'wood', amount: 3 },
         { x: -8, z: -11, kind: 'wood', amount: 2 },

@@ -826,7 +826,9 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const flashesPool = pool(8, () => new THREE.Mesh(flashGeo, flashMat));
 
   type Avatar = { rig: Rig; key: string; to: THREE.Vector3; yaw: number; tag: THREE.Sprite; bubble?: THREE.Sprite; until: number };
+  type ThreatAvatar = Avatar & { health: number };
   const avatars = new Map<string, Avatar>();
+  const threats = new Map<string, ThreatAvatar>();
   const makeRoleTag = (name: string, role: 'survivor' | 'hunter', roleLabel: string) => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 128;
     const g = c.getContext('2d')!;
@@ -864,6 +866,14 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     scene.remove(a.tag); a.tag.material.map?.dispose(); a.tag.material.dispose();
     scene.remove(a.rig.root); avatars.delete(id);
   };
+  const removeThreat = (id: string) => {
+    const a = threats.get(id);
+    if (!a) return;
+    dropBubble(a);
+    scene.remove(a.tag); a.tag.material.map?.dispose(); a.tag.material.dispose();
+    scene.remove(a.rig.root); threats.delete(id);
+  };
+  const makeThreatTag = (health: number) => makeRoleTag('BANDIT', 'hunter', `${Math.ceil(health)} HP · HOSTILE`);
 
   function syncAvatars(v: View, dt: number, self: { x: number; z: number; y: number; yaw: number; speed: number } | null) {
     const seen = new Set<string>();
@@ -899,6 +909,37 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       }
     }
     for (const id of [...avatars.keys()]) if (!seen.has(id)) removeAvatar(id);
+    const seenThreats = new Set<string>();
+    for (const enemy of v.enemies) {
+      if (!enemy.alive) continue;
+      seenThreats.add(enemy.id);
+      let a = threats.get(enemy.id);
+      if (!a) {
+        const rig = buildCharacter('survivor', 'tracker');
+        const tag = add(makeThreatTag(enemy.health));
+        add(rig.root);
+        rig.root.position.set(enemy.x, enemy.y, enemy.z);
+        threats.set(enemy.id, a = { rig, key: 'bandit', to: new THREE.Vector3(), yaw: enemy.yaw, tag, until: 0, health: enemy.health });
+      }
+      const damaged = enemy.health < a.health;
+      if (Math.ceil(enemy.health) !== Math.ceil(a.health)) {
+        scene.remove(a.tag); a.tag.material.map?.dispose(); a.tag.material.dispose();
+        a.tag = add(makeThreatTag(enemy.health));
+      }
+      a.health = enemy.health;
+      a.to.set(enemy.x, enemy.y, enemy.z); a.yaw = enemy.yaw;
+      const root = a.rig.root, before = { x: root.position.x, z: root.position.z };
+      root.position.lerp(a.to, Math.min(1, dt * 12));
+      root.rotation.y += Math.atan2(Math.sin(a.yaw - root.rotation.y), Math.cos(a.yaw - root.rotation.y)) * Math.min(1, dt * 12);
+      const speed = Math.hypot(root.position.x - before.x, root.position.z - before.z) / Math.max(dt, 0.001);
+      animate(a.rig, dt, speed, { hunter: true, hit: damaged });
+      a.tag.position.set(root.position.x, root.position.y + 2.45, root.position.z);
+      if (a.bubble) {
+        if (performance.now() > a.until) dropBubble(a);
+        else a.bubble.position.set(root.position.x, root.position.y + 2.87, root.position.z);
+      }
+    }
+    for (const id of [...threats.keys()]) if (!seenThreats.has(id)) removeThreat(id);
   }
 
   /** Third-person camera that stops in front of walls instead of passing through. */
@@ -1114,9 +1155,15 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       if (!a) return;
       dropBubble(a); a.bubble = makeBubble(LINES_BY_LANG[lang][line]); a.until = performance.now() + 2600; add(a.bubble);
     },
+    bubbleEnemy: (id: string, text: string) => {
+      const a = threats.get(id);
+      if (!a) return;
+      dropBubble(a); a.bubble = makeBubble(text); a.until = performance.now() + 2600; add(a.bubble);
+    },
     dispose() {
       cancelAnimationFrame(raf); observer.disconnect();
       for (const id of [...avatars.keys()]) removeAvatar(id);
+      for (const id of [...threats.keys()]) removeThreat(id);
       owned.forEach(o => o.dispose()); renderer.dispose();
     },
   };

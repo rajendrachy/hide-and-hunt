@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
-import { CHARS, HUNTERS, SURVIVAL_CHARS, LINES_BY_LANG, CHAT, TIPS, LineId, charRoleTask, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
+import { CHARS, HUNTERS, SURVIVAL_CHARS, LINES_BY_LANG, THREAT_BARKS_BY_LANG, CHAT, TIPS, LineId, ThreatBark, charRoleTask, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
 import { MAPS, exitDoor, worldTreesNear } from '../../shared/map';
 import MapArt from './MapArt';
 import { speak } from './voice';
@@ -44,6 +44,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const lastSpokenMilestone = useRef(0);
   const lastPrompt = useRef({ text: '', at: 0 });
   const hideDanger = useRef({ wasNear: false, notified: false });
+  const enemyVoiceSeq = useRef(new Map<string, number>());
+  const enemyCaptionTimer = useRef<number | undefined>(undefined);
   const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 55);
   const [tip, setTip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
   const [voiceMode, setVoiceMode] = useState(set.current.voice);
@@ -145,6 +147,24 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     });
     return () => { off(); clearTimeout(timer); window.speechSynthesis?.cancel(); };
   }, [room]);
+  useEffect(() => {
+    for (const enemy of view.enemies) {
+      const previous = enemyVoiceSeq.current.get(enemy.id);
+      enemyVoiceSeq.current.set(enemy.id, enemy.barkSeq);
+      if (previous === undefined || previous === enemy.barkSeq) continue;
+      const line = enemy.bark as ThreatBark;
+      const lang = set.current.lang;
+      const text = THREAT_BARKS_BY_LANG[lang][line];
+      setCaption(`Bandit: ${text}`);
+      if (enemyCaptionTimer.current !== undefined) clearTimeout(enemyCaptionTimer.current);
+      enemyCaptionTimer.current = window.setTimeout(() => setCaption(''), 3000);
+      scene.current?.bubbleEnemy(enemy.id, text);
+      if (set.current.voice) speak(text, 0.84, 0.92, lang);
+    }
+  }, [view.enemies]);
+  useEffect(() => () => {
+    if (enemyCaptionTimer.current !== undefined) clearTimeout(enemyCaptionTimer.current);
+  }, []);
 
   const jump = () => {
     room.send('action', 'jump');
@@ -453,7 +473,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             : <div className="work-bar"><i style={{ width: `${view.workPct}%` }} /></div>}
           {compass && <span className="m-compass">{compass}</span>}
           {!survival && me.item && <span className="m-item">{me.item === 'stick' ? '🪵 Stick Ready (Blocks 1 hit)' : '🛡️ Shield Ready (Blocks 1 hit)'}</span>}
-          {survival && <span className="m-item">Bag · {me.survivalInventory.wood} wood · {me.survivalInventory.stone} stone · {me.survivalInventory.berries} berries · {me.survivalInventory.meat} meat · {me.survivalInventory.hide} hide{mapDef.city ? ` · ${me.cityCoins} rupees` : ''}</span>}
+          {survival && <span className="m-item">Bag · {me.survivalInventory.wood} wood · {me.survivalInventory.stone} stone · {me.survivalInventory.berries} berries · {me.survivalInventory.meat} meat · {me.survivalInventory.hide} hide{me.spear ? ' · Spear' : me.hatchet ? ' · Hatchet' : ''}{mapDef.city ? ` · ${me.cityCoins} rupees` : ''}</span>}
           {!hunter && !survival && <span className="m-item">Workshop · {me.materials.scrap} scrap / {me.materials.cloth} cloth</span>}
           {survival && (
             <div className="food-actions">
@@ -569,7 +589,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               onClick={() => room.send('craft', 'hatchet')}>Craft Hatchet · 2 wood + 1 stone</button>
             <button disabled={me.spear || me.survivalInventory.wood < 2 || me.survivalInventory.stone < 2}
               onClick={() => room.send('craft', 'spear')}>Craft Hunting Spear · 2 wood + 2 stone</button>
-            <small>Hatchets gather extra wood. Spears make hunts faster and yield more meat.</small>
+            <small>Hatchets gather extra wood. Spears make hunts faster, yield more meat, and deal greater damage to bandits.</small>
           </> : <>
             <strong>Salvage Workbench</strong>
             <span>Scrap {me.materials.scrap} · Cloth {me.materials.cloth}</span>
@@ -619,6 +639,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           {!hunter && <rect x={mapDef.workshop.station.x - 0.5} y={mapDef.workshop.station.z - 0.5} width="1" height="1" fill="#7ddf8a" />}
           {survival && view.survivalResources.map((resource, i) => <circle key={'sr' + i} cx={resource[0]} cy={resource[1]} r="0.35" fill={resource[2] === 0 ? '#a97949' : resource[2] === 1 ? '#b7c1bd' : '#e55370'} />)}
           {survival && view.wildlife.map((animal, i) => <circle key={'animal' + i} cx={animal[0]} cy={animal[1]} r="0.45" fill={animal[2] === 0 ? '#9b6b3b' : '#51483e'} />)}
+          {survival && view.enemies.filter(enemy => enemy.alive).map(enemy => <circle key={enemy.id} cx={enemy.x} cy={enemy.z} r="0.8" fill="#ff4d5a" stroke="#ffe0a6" strokeWidth=".2" />)}
           {survival && view.buildSites.map((site, i) => <rect key={'site' + i} x={site[0] - 0.5} y={site[1] - 0.5} width="1" height="1" fill={site[3] ? '#7ddf8a' : '#52614f'} stroke="#bcefc5" strokeWidth=".15" />)}
           {!hunter && view.materials.map((material, i) => <circle key={'mat' + i} cx={material[0]} cy={material[1]} r="0.35" fill={material[2] === 0 ? '#b9a777' : '#55c6e8'} />)}
           {view.players.filter(p => p.id !== me.id && p.pos && (hunter ? p.role === 'hunter' : p.role === 'survivor')).map(p => (

@@ -19,6 +19,24 @@ export const HUNTERS: Hunter[] = [
   { id: 'hollow', name: 'The Hollow', ability: 'Find Players', info: 'Show active players for 3s', bio: 'A horned shadow with no face.', pitch: 0.1, rate: 0.75, coat: 0x16121f, face: 0x07060a, eyes: 0x66e0ff },
 ];
 export type Lang = 'en' | 'hi' | 'ne';
+export type ThreatBark = 'taunt' | 'hurt' | 'defeated';
+export const THREAT_BARKS_BY_LANG: Record<Lang, Record<ThreatBark, string>> = {
+  en: {
+    taunt: "You can't get away!",
+    hurt: "You'll have to do better than that!",
+    defeated: "You got me... this time.",
+  },
+  hi: {
+    taunt: 'आज बचकर नहीं जाओगे!',
+    hurt: 'इससे मुझे हरा नहीं पाओगे!',
+    defeated: 'आज तुम जीत गए।',
+  },
+  ne: {
+    taunt: 'आज तिमी उम्कन पाउँदैनौ!',
+    hurt: 'यतिले मलाई हराउन सक्दैनौ!',
+    defeated: 'आज तिमीले जित्यौ।',
+  },
+};
 export const LANGS: { id: Lang; label: string; locale: string }[] = [
   { id: 'en', label: 'English', locale: 'en-US' },
   { id: 'hi', label: 'हिन्दी (Hindi)', locale: 'hi-IN' },

@@ -172,9 +172,10 @@ console.log('maps: passed');
   g.vote(solo.id, 'wildwood');
   assert.ok(g.start());
   assert.equal(g.map.mode, 'survival');
+  assert.equal(g.time, CFG.survivalPrep, 'Survival uses a ten-second preparation period');
   assert.equal(solo.role, 'survivor');
   assert.equal(g.list.some(p => p.ai), false, 'Survival has no AI hunter');
-  run(g, CFG.prep + 0.1);
+  run(g, CFG.survivalPrep + 0.1);
   assert.equal(g.phase, 'playing');
 
   g.action(solo.id, 'ability');
@@ -227,6 +228,30 @@ console.log('maps: passed');
   assert.equal(solo.survivalInventory.wood, 0);
   console.log('survival: passed');
 }
+{
+  const g = new Game();
+  const player = g.add('bandit-test', 'Bandit Test', 'tracker');
+  g.vote(player.id, 'wildwood');
+  assert.ok(g.start());
+  const enemy = g.enemies.find(candidate => candidate.alive)!;
+  assert.ok(enemy, 'Wildwood spawns a bandit in its starting area');
+  assert.equal(g.view(player.id).enemies.length > 0, true, 'nearby enemies are sent to the client');
+  run(g, CFG.survivalPrep + 0.1);
+  assert.equal(g.phase, 'playing');
+  put(player, { x: enemy.x + 1.5, z: enemy.z });
+  const health = player.health;
+  run(g, 0.1);
+  assert.equal(player.health, health - 10, 'a nearby bandit damages survivors during the match');
+  player.spear = true;
+  enemy.health = 35;
+  player.invuln = 0;
+  put(player, { x: enemy.x + 2, z: enemy.z });
+  press(g, player);
+  assert.equal(enemy.alive, false, 'a spear can defeat a bandit');
+  assert.equal(player.survivalInventory.wood, 2, 'defeating a bandit awards wood');
+  assert.equal(player.survivalInventory.hide, 1, 'defeating a bandit awards hide');
+  assert.equal(enemy.bark, 'defeated', 'defeated bandits emit a localized voice event');
+}
 // Kathmandu Survival adds walkable named districts, market barter, community requests, a festival goal and monsoon shelter.
 {
   const g = new Game();
@@ -234,6 +259,7 @@ console.log('maps: passed');
   g.vote(player.id, 'kathmandu');
   assert.ok(g.start());
   assert.equal(g.map.id, 'kathmandu');
+  assert.equal(g.time, CFG.survivalPrep, 'Kathmandu uses the Survival preparation period');
   assert.equal(g.list.some(p => p.ai), false, 'Kathmandu Survival stays cooperative in solo');
   assert.ok(g.map.bounds!.maxX >= 180, 'Kathmandu city has a broad playable footprint');
   assert.ok(g.map.walls.length >= 90, 'Kathmandu is filled with dense city blocks');
@@ -241,7 +267,7 @@ console.log('maps: passed');
   step(jumper, 1, 0, 6.6, 0.5, false, g.map);
   assert.ok(jumper.x < 6, 'city blocks remain solid while jumping');
   assert.ok(g.map.city!.landmarks.some(landmark => landmark.name === 'Kathmandu Durbar Square'));
-  run(g, CFG.prep + 0.1);
+  run(g, CFG.survivalPrep + 0.1);
 
   player.survivalInventory.berries = 1;
   put(player, g.map.city!.market);
