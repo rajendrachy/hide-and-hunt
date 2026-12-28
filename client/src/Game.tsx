@@ -3,6 +3,7 @@ import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
 import { CHARS, HUNTERS, SURVIVAL_CHARS, LINES_BY_LANG, THREAT_BARKS_BY_LANG, CHAT, TIPS, LineId, ThreatBark, charRoleTask, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
 import { MAPS, exitDoor, worldTreesNear } from '../../shared/map';
+import { VOXEL_BLOCKS } from '../../shared/voxel';
 import MapArt from './MapArt';
 import { speak } from './voice';
 import { createScene, Controls } from './scene';
@@ -36,6 +37,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const me = view.me;
   const hunter = me.role === 'hunter';
   const survival = view.mode === 'survival';
+  const voxelState = view.voxel;
+  const voxelMode = !!voxelState;
   const spectator = me.status === 'out' || me.status === 'escaped';
 
   const [caption, setCaption] = useState('');
@@ -191,8 +194,13 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const doKill = () => {
     if (hunter && !me.attackCd && view.phase === 'playing') room.send('action', 'kill');
   };
-  const tap = useRef({ jump, useAbility, setTrap, popFlare, doKill });
-  tap.current = { jump, useAbility, setTrap, popFlare, doKill };
+  const voxelAction = (action: 'mine' | 'place') => {
+    const target = scene.current?.voxelTarget(action);
+    if (target) room.send('voxel', { action, target });
+  };
+  const selectVoxel = (kind: typeof VOXEL_BLOCKS[number]) => room.send('voxelSelect', kind);
+  const tap = useRef({ jump, useAbility, setTrap, popFlare, doKill, mine: () => voxelAction('mine'), place: () => voxelAction('place') });
+  tap.current = { jump, useAbility, setTrap, popFlare, doKill, mine: () => voxelAction('mine'), place: () => voxelAction('place') };
 
   useEffect(() => {
     scene.current = createScene(canvas.current!, ctl.current, () => viewRef.current,
@@ -214,6 +222,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       c.sprint = down.has('ShiftLeft') || down.has('ShiftRight'); c.use = down.has('KeyE');
       if (on && !e.repeat) {
         if (e.code === 'Space') tap.current.jump();
+        const voxelSlot = /^Digit([1-5])$/.exec(e.code);
+        if (voxelSlot && viewRef.current?.voxel) selectVoxel(VOXEL_BLOCKS[Number(voxelSlot[1]) - 1]);
         if (e.code === 'KeyQ') tap.current.useAbility();
         if (e.code === 'KeyT') tap.current.setTrap();
         if (e.code === 'KeyF') tap.current.popFlare();
@@ -256,7 +266,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     if (set.current.sound) unlock();
     if (e.pointerType === 'mouse' && !editing) {
       if (document.pointerLockElement === canvas.current) {
-        if (e.button === 0) tap.current.doKill();
+        if (e.button === 0) viewRef.current?.voxel ? tap.current.mine() : tap.current.doKill();
+        if (e.button === 2 && viewRef.current?.voxel) tap.current.place();
       } else {
         try { canvas.current?.requestPointerLock?.(); } catch { /* fallback to drag */ }
       }
@@ -318,7 +329,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const radarX = liveMap ? me.x - 34.5 : -37;
   const radarZ = liveMap ? me.z - 25 : -25;
   const radarView = `${radarX} ${radarZ} 69 50`;
-  const radarTrees = mapDef.unbounded ? worldTreesNear(me.x, me.z, mapDef) : [];
+  const radarTrees = mapDef.unbounded && !voxelMode ? worldTreesNear(me.x, me.z, mapDef) : [];
   const cityState = view.city;
   const cityDistrict = mapDef.city?.districts
     .map(district => ({ district, distance: Math.hypot(me.x - district.x, me.z - district.z) }))
@@ -484,7 +495,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         )}
         {(!survival || desktop || survivalHudOpen) && <>
         <div className="mission-card">
-          <span className="m-tag">{survival ? mapDef.city ? `${currentDistrict.toUpperCase()} · KATHMANDU` : 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
+          <span className="m-tag">{survival ? voxelMode ? 'WILDWOOD · BLOCK SURVIVAL' : mapDef.city ? `${currentDistrict.toUpperCase()} · KATHMANDU` : 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
           <strong>{mission}</strong>
           {!hunter && !survival && <span className="m-role">{charRoleTask(view.players.find(p => p.id === me.id)?.char ?? '')}</span>}
           {survival
@@ -580,7 +591,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               <strong>{view.time}</strong>
               <span>SECONDS</span>
             </div>
-            <p className="banner">{survival ? mapDef.city ? 'Explore Kathmandu, gather supplies and help your neighborhood!' : 'Plan your camp and explore the woods together!' : hunter ? 'Wait for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>
+            <p className="banner">{survival ? voxelMode ? 'Mine blocks, forage for berries and explore your seeded world!' : mapDef.city ? 'Explore Kathmandu, gather supplies and help your neighborhood!' : 'Plan your camp and explore the woods together!' : hunter ? 'Wait for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>
           </>
         )}
         {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}
@@ -618,7 +629,20 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               <button className={campTab === 'build' ? 'selected' : ''} role="tab" aria-selected={campTab === 'build'} onClick={() => setCampTab('build')}>Build {view.me.buildSite}</button>
             </div>
           )}
-            {view.me.workshopOpen && (!survival || !view.me.buildSite || campTab === 'craft') && (survival ? <>
+            {view.me.workshopOpen && voxelMode && (
+              <>
+                <strong>Voxel Crafting Table</strong>
+                <span>Wood {voxelState?.inventory.wood ?? 0} · Stone {voxelState?.inventory.stone ?? 0}</span>
+                <button className="primary" disabled={!voxelState || voxelState.tools.pickaxe || voxelState.inventory.wood < 3 || voxelState.inventory.stone < 2}
+                  onClick={() => room.send('craft', 'pickaxe')}>Craft Pickaxe · 3 wood + 2 stone</button>
+                <button disabled={!voxelState || voxelState.tools.axe || voxelState.inventory.wood < 3 || voxelState.inventory.stone < 1}
+                  onClick={() => room.send('craft', 'axe')}>Craft Axe · 3 wood + 1 stone</button>
+                <button disabled={!voxelState || voxelState.tools.shovel || voxelState.inventory.wood < 2 || voxelState.inventory.stone < 1}
+                  onClick={() => room.send('craft', 'shovel')}>Craft Shovel · 2 wood + 1 stone</button>
+                <small>Tools provide bonus blocks when mining their matching materials.</small>
+              </>
+            )}
+            {view.me.workshopOpen && !voxelMode && (!survival || !view.me.buildSite || campTab === 'craft') && (survival ? <>
             <strong>Camp Crafting Bench</strong>
             <span>Wood {me.survivalInventory.wood} · Stone {me.survivalInventory.stone}</span>
             <button className="primary" disabled={me.hatchet || me.survivalInventory.wood < 2 || me.survivalInventory.stone < 1}
@@ -708,9 +732,32 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         </div>
       )}
 
+      {voxelState && !spectator && (
+        <section className="voxel-panel" aria-label="Voxel inventory and block selection">
+          <div className="voxel-world-info">
+            <strong>WILDWOOD BLOCK SURVIVAL</strong>
+            <span>Seed {voxelState.seed} · {Math.sin(voxelState.time * Math.PI * 2 - Math.PI / 2) > 0 ? 'Day' : 'Night'}</span>
+          </div>
+          <div className="voxel-hotbar" role="group" aria-label="Select a block to place">
+            {VOXEL_BLOCKS.map((kind, index) => (
+              <button key={kind} className={voxelState.selected === kind ? 'selected' : ''}
+                aria-pressed={voxelState.selected === kind} disabled={voxelState.inventory[kind] <= 0}
+                onClick={() => selectVoxel(kind)}>
+                <kbd>{index + 1}</kbd><span>{kind}</span><b>{voxelState.inventory[kind]}</b>
+              </button>
+            ))}
+          </div>
+          <small>{voxelState.tools.pickaxe ? 'Pickaxe ' : ''}{voxelState.tools.axe ? 'Axe ' : ''}{voxelState.tools.shovel ? 'Shovel' : ''}{!Object.values(voxelState.tools).some(Boolean) ? 'Craft tools at the workbench' : ''}</small>
+        </section>
+      )}
+
       {!spectator && showTouch && <>
         <div className={`stamina ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
         <div className="stick" style={{ width: settings.stick, height: settings.stick }}><b style={{ transform: `translate(${knob.x}px,${knob.y}px)` }} /></div>
+        {voxelMode && <div className="voxel-touch-actions">
+          <button onPointerDown={e => { e.stopPropagation(); tap.current.mine(); }}>Mine</button>
+          <button onPointerDown={e => { e.stopPropagation(); tap.current.place(); }}>Place</button>
+        </div>}
         {button('use', hunter ? (me.attackCd ? 'Wait' : 'KILL') : me.status === 'hidden' ? 'Leave' : survival ? me.prompt.toLowerCase().includes('bandit') ? 'Attack' : 'Interact' : me.prompt.startsWith('Hold to ') ? 'HOLD' : 'Use / Hide', () => { if (hunter) tap.current.doKill(); else ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
         {button('sprint', 'Run Fast', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
         {button('jump', 'Jump', () => tap.current.jump())}

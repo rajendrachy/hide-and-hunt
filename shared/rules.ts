@@ -1,4 +1,5 @@
 import { MapDef, Box, exitDoor, BOUNDS, worldTreesNear } from './map';
+import { voxelFloorAt } from './voxel';
 
 export const R = 0.4;
 export const CFG = {
@@ -16,7 +17,7 @@ export const westGate: Box = { x: -28, z: 0, w: 0.5, d: 6, h: 4 };
 
 /** Compute walkable floor height at (x, z) from 2nd/3rd/4th floor decks and stair ramps. */
 export function floorHeight(x: number, z: number, curY: number, map: MapDef): number {
-  let best = 0;
+  let best = map.voxelSandbox ? voxelFloorAt(map.worldSeed ?? 1, x, z) : 0;
   for (const d of map.decks) {
     if (curY + 0.8 >= d.y && Math.abs(x - d.x) <= d.w / 2 && Math.abs(z - d.z) <= d.d / 2) {
       if (d.y > best) best = d.y;
@@ -52,7 +53,7 @@ export function step(p: Move, mx: number, mz: number, speed: number, dt: number,
   }
   const boxes = [
     ...(p.y >= 3.0 && !map.city ? [] : map.walls),
-    ...(p.y >= 3.0 ? [] : worldTreesNear(p.x, p.z, map)),
+    ...(p.y >= 3.0 || map.voxelSandbox ? [] : worldTreesNear(p.x, p.z, map)),
     ...(p.y > 0.35 ? [] : map.furniture),
     ...(doorOpen || p.y >= 3.0 || map.mode === 'survival' ? [] : [exitDoor]),
     ...(prep && map.mode !== 'survival' ? [westGate] : []),

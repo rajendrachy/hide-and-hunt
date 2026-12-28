@@ -4,6 +4,8 @@ import { HUNTERS, LineId, SURVIVAL_CHARS, ThreatBark } from '../shared/chars';
 import { CFG, CHARS, step, Input, Move } from '../shared/rules';
 import { DEFAULT_LOADOUT } from '../shared/cosmetics';
 import type { CosmeticLoadout } from '../shared/cosmetics';
+import { VOXEL_BLOCKS, naturalVoxelBlockAt, voxelFloorAt } from '../shared/voxel';
+import type { VoxelBlock, VoxelEdit } from '../shared/voxel';
 import { createBrain, stepAiHunter, AiBrain } from './ai';
 
 export type Status = 'active' | 'hidden' | 'captured' | 'out' | 'escaped';
@@ -15,6 +17,9 @@ export type Player = Move & {
   survivalInventory: { wood: number; stone: number; berries: number; meat: number; hide: number };
   cityCoins: number;
   health: number; hunger: number; hatchet: boolean; spear: boolean; huntProgress: number;
+  voxelInventory: Record<VoxelBlock, number>;
+  voxelTools: { pickaxe: boolean; axe: boolean; shovel: boolean };
+  voxelSelected: VoxelBlock;
   input: Input; usePressed: boolean; spot: number; captureLeft: number; captures: number;
   rescue: number; abilityLeft: number; cooldown: number; trapCd: number; attackCd: number;
   rooted: number; invuln: number; item: '' | 'stick' | 'shield'; flares: number; prompt: string; progress: number; rescued: number; repaired: number; caught: number; hunter: string; vote: MapId; rematch: boolean;
@@ -101,6 +106,8 @@ export class Game {
   private festivalTime = 100;
   private festivalProgress = 0;
   private festivalComplete = false;
+  private worldClock = 0;
+  private voxelEdits = new Map<string, VoxelBlock | 'air'>();
   private worldChunkStates = new Map<string, { resources: SurvivalResource[]; animals: Wildlife[]; enemies: Threat[] }>();
   private activeWorldChunks = new Set<string>();
   private brains = new Map<string, AiBrain>();
@@ -165,6 +172,8 @@ export class Game {
       survivalInventory: { wood: 0, stone: 0, berries: 0, meat: 0, hide: 0 },
       cityCoins: 0,
       health: 100, hunger: 100, hatchet: false, spear: false, huntProgress: 0,
+      voxelInventory: { grass: 0, dirt: 0, stone: 0, wood: 0, leaves: 0 },
+      voxelTools: { pickaxe: false, axe: false, shovel: false }, voxelSelected: 'dirt',
       stamina: 100, tired: false, input: idle(), usePressed: false, spot: -1, captureLeft: 0, captures: 0,
       rescue: 0, abilityLeft: 0, cooldown: 0, trapCd: 0, attackCd: 0, rooted: 0, invuln: 0, item: '', flares: 1, prompt: '', progress: 0,
       rescued: 0, repaired: 0, caught: 0, hunter: 'warden', vote: 'mansion', rematch: false,
@@ -202,9 +211,12 @@ export class Game {
       if (!state) {
         const [cx, cz] = key.split(':').map(Number);
         state = {
-          resources: worldResourcesInChunk(cx, cz, this.map).map(resource => ({ ...resource, taken: false, worldChunk: key })),
-          animals: worldAnimalsInChunk(cx, cz, this.map).map(animal => ({ ...animal, alive: true, worldChunk: key })),
-          enemies: worldEnemiesInChunk(cx, cz, this.map).map((enemy, i) => ({
+          resources: worldResourcesInChunk(cx, cz, this.map)
+            .filter(resource => !this.map.voxelSandbox || resource.kind === 'berries')
+            .map(resource => ({ ...resource, taken: false, worldChunk: key })),
+          animals: (this.map.voxelSandbox ? [] : worldAnimalsInChunk(cx, cz, this.map))
+            .map(animal => ({ ...animal, alive: true, worldChunk: key })),
+          enemies: (this.map.voxelSandbox ? [] : worldEnemiesInChunk(cx, cz, this.map)).map((enemy, i) => ({
             ...enemy, id: `${key}:bandit-${i}`, y: 0, vy: 0, health: 75, alive: true, attackCd: 0,
             homeX: enemy.x, homeZ: enemy.z, yaw: 0, targetId: '', bark: 'taunt', barkSeq: 0, barkCooldown: 0, worldChunk: key,
           })),
@@ -284,6 +296,20 @@ export class Game {
       return { ok: false, message: 'Only active survivors can craft.' };
     if (!this.near(p, this.map.workshop.station, 3.2))
       return { ok: false, message: 'Move to the workshop bench to craft.' };
+    if (this.map.voxelSandbox) {
+      const tools = p.voxelTools;
+      if (recipe === 'pickaxe' || recipe === 'axe' || recipe === 'shovel') {
+        if (tools[recipe]) return { ok: false, message: `You already crafted a ${recipe}.` };
+        const cost = recipe === 'pickaxe' ? { wood: 3, stone: 2 } : recipe === 'axe' ? { wood: 3, stone: 1 } : { wood: 2, stone: 1 };
+        const bag = p.voxelInventory;
+        if (bag.wood < cost.wood || bag.stone < cost.stone)
+          return { ok: false, message: `A ${recipe} needs ${cost.wood} wood and ${cost.stone} stone.` };
+        bag.wood -= cost.wood; bag.stone -= cost.stone;
+        tools[recipe] = true;
+        return { ok: true, message: `${recipe[0].toUpperCase()}${recipe.slice(1)} crafted at the workbench.` };
+      }
+      return { ok: false, message: 'That voxel recipe is not available.' };
+    }
     if (this.map.mode === 'survival') {
       const bag = p.survivalInventory;
       if (recipe === 'hatchet') {
@@ -319,6 +345,91 @@ export class Game {
       return { ok: true, message: 'Signal Flare crafted — use F to stun a nearby hunter.' };
     }
     return { ok: false, message: 'That recipe is not available.' };
+  }
+
+  selectVoxelBlock(id: string, value: unknown) {
+    const player = this.players.get(id);
+    if (!player || !this.map.voxelSandbox || !VOXEL_BLOCKS.includes(value as VoxelBlock)) return false;
+    const kind = value as VoxelBlock;
+    if (player.voxelInventory[kind] <= 0) return false;
+    player.voxelSelected = kind;
+    return true;
+  }
+
+  private voxelBlockAt(x: number, y: number, z: number): VoxelBlock | null {
+    const key = `${x}:${y}:${z}`;
+    const edit = this.voxelEdits.get(key);
+    if (edit === 'air') return null;
+    if (edit) return edit;
+    return naturalVoxelBlockAt(this.map.worldSeed ?? 1, x, y, z);
+  }
+
+  private voxelLineClear(player: Player, target: { x: number; y: number; z: number }, endKey: string) {
+    const from = { x: player.x, y: player.y + 1.35, z: player.z };
+    const dx = target.x - from.x, dy = target.y + 0.5 - from.y, dz = target.z - from.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance > 5.6 || distance < 0.1) return false;
+    const steps = Math.ceil(distance / 0.2);
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const x = Math.floor(from.x + dx * t + 0.5);
+      const y = Math.floor(from.y + dy * t);
+      const z = Math.floor(from.z + dz * t + 0.5);
+      if (`${x}:${y}:${z}` !== endKey && this.voxelBlockAt(x, y, z)) return false;
+    }
+    return true;
+  }
+
+  private voxelInView(player: Player, target: { x: number; y: number; z: number }) {
+    const dx = target.x - player.x, dz = target.z - player.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance < 0.1) return true;
+    const forwardX = -Math.sin(player.yaw), forwardZ = -Math.cos(player.yaw);
+    return (dx * forwardX + dz * forwardZ) / distance >= 0.15;
+  }
+
+  voxelAction(id: string, action: unknown, rawTarget: unknown) {
+    const player = this.players.get(id);
+    if (!player || !this.map.voxelSandbox || (this.phase !== 'playing' && this.phase !== 'prep') || player.status !== 'active')
+      return { ok: false, message: 'Voxel actions are not available right now.' };
+    if (!rawTarget || typeof rawTarget !== 'object') return { ok: false, message: 'Choose a block in range.' };
+    const target = rawTarget as { x?: unknown; y?: unknown; z?: unknown; support?: { x?: unknown; y?: unknown; z?: unknown } };
+    if (![target.x, target.y, target.z].every(value => Number.isInteger(value))) return { ok: false, message: 'Invalid block position.' };
+    const x = target.x as number, y = target.y as number, z = target.z as number;
+    if (y < 0 || y > 32 || Math.max(Math.abs(x - player.x), Math.abs(z - player.z)) > 6)
+      return { ok: false, message: 'That block is out of reach.' };
+    const key = `${x}:${y}:${z}`;
+    if (action === 'mine') {
+      const kind = this.voxelBlockAt(x, y, z);
+      if (!kind || !this.voxelInView(player, { x, y, z }) || !this.voxelLineClear(player, { x, y, z }, key))
+        return { ok: false, message: 'No reachable block there.' };
+      this.voxelEdits.set(key, 'air');
+      const bonus = (kind === 'wood' && player.voxelTools.axe)
+        || (kind === 'stone' && player.voxelTools.pickaxe)
+        || ((kind === 'grass' || kind === 'dirt') && player.voxelTools.shovel) ? 1 : 0;
+      player.voxelInventory[kind] += 1 + bonus;
+      return { ok: true, message: `Mined ${kind}${bonus ? ' · tool bonus' : ''}.` };
+    }
+    if (action !== 'place' || this.voxelBlockAt(x, y, z)) return { ok: false, message: 'That space is occupied.' };
+    const support = target.support;
+    if (!support || ![support.x, support.y, support.z].every(value => Number.isInteger(value))
+      || Math.abs((support.x as number) - x) + Math.abs((support.y as number) - y) + Math.abs((support.z as number) - z) !== 1)
+      return { ok: false, message: 'Aim at a block face to place a block.' };
+    const supportX = support.x as number, supportY = support.y as number, supportZ = support.z as number;
+    const supportKey = `${supportX}:${supportY}:${supportZ}`;
+    if (!this.voxelBlockAt(supportX, supportY, supportZ)
+      || !this.voxelInView(player, { x: supportX, y: supportY, z: supportZ })
+      || !this.voxelLineClear(player, { x: supportX, y: supportY, z: supportZ }, supportKey))
+      return { ok: false, message: 'That block face is not reachable.' };
+    if ([...this.players.values()].some(other => other.status === 'active'
+      && Math.abs(other.x - x) < 0.8 && Math.abs(other.z - z) < 0.8
+      && y < other.y + 1.8 && y + 1 > other.y))
+      return { ok: false, message: 'Cannot place a block inside a player.' };
+    const kind = player.voxelSelected;
+    if (player.voxelInventory[kind] <= 0) return { ok: false, message: `You have no ${kind} blocks.` };
+    this.voxelEdits.set(key, kind);
+    player.voxelInventory[kind]--;
+    return { ok: true, message: `Placed ${kind}.` };
   }
 
   build(id: string, kind: unknown) {
@@ -357,7 +468,12 @@ export class Game {
     const l = this.list;
     if (l.length < 1) return false;
     const tally = MAP_IDS.map(id => ({ id, n: l.filter(p => p.vote === id).length, r: random() }));
-    this.map = MAPS[tally.sort((a, b) => b.n - a.n || a.r - b.r)[0].id];
+    const selectedMap = MAPS[tally.sort((a, b) => b.n - a.n || a.r - b.r)[0].id];
+    this.map = selectedMap.voxelSandbox
+      ? { ...selectedMap, worldSeed: (random() * 0x100000000) >>> 0 }
+      : selectedMap;
+    this.voxelEdits.clear();
+    this.worldClock = 0;
 
     if (this.map.mode === 'survival') {
       const spawn = this.map.survival!.spawn;
@@ -433,6 +549,11 @@ export class Game {
     this.festivalTime = 100;
     this.festivalProgress = 0;
     this.festivalComplete = false;
+    for (const player of l) {
+      player.voxelInventory = { grass: 0, dirt: 0, stone: 0, wood: 0, leaves: 0 };
+      player.voxelTools = { pickaxe: false, axe: false, shovel: false };
+      player.voxelSelected = 'dirt';
+    }
     this.bellCds = this.map.bells.map(() => 0);
     this.bellRing = 0;
     this.flashes = [];
@@ -464,6 +585,7 @@ export class Game {
 
   tick(dt: number) {
     if (this.phase === 'lobby') return;
+    if (this.map.voxelSandbox) this.worldClock += dt;
     this.time -= dt;
     if (this.phase === 'results') { if (this.time <= 0) this.toLobby(); return; }
     if (this.phase === 'prep' && this.time <= 0) {
@@ -994,6 +1116,18 @@ export class Game {
       } : null,
       bells: this.map.bells.map((b, i) => [b.x, b.z, (this.bellCds[i] ?? 0) > 0 ? 1 : 0]),
       flashes: this.flashes.map(f => [f.x, f.z, +(1.5 - f.t).toFixed(2)]),
+      voxel: this.map.voxelSandbox ? {
+        seed: this.map.worldSeed ?? 1,
+        time: (this.worldClock % 600) / 600,
+        edits: [...this.voxelEdits].flatMap(([key, kind]) => {
+          const [x, y, z] = key.split(':').map(Number);
+          return Math.abs(x - me.x) <= 48 && Math.abs(z - me.z) <= 48
+            ? [[x, y, z, kind] as VoxelEdit] : [];
+        }),
+        inventory: { ...me.voxelInventory },
+        tools: { ...me.voxelTools },
+        selected: me.voxelSelected,
+      } : null,
       traps: this.traps.filter(t => hunter || spectator || dist(t, me) < 3).map(t => [t.x, t.z, t.y ?? 0]),
       noises: hunter ? [
         ...this.noises.map(n => [n.x, n.z]),

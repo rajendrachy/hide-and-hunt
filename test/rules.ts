@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Game, Player, clearLine } from '../server/game';
 import { MAPS, MAP_IDS, survivorSpawns, hunterSpawns, BOUNDS, Pt } from '../shared/map';
 import { step } from '../shared/rules';
+import { generateVoxelChunk, naturalVoxelBlockAt, voxelFloorAt, voxelHeightAt } from '../shared/voxel';
 const { generators, hideSpots } = MAPS.mansion;
 import { CFG } from '../shared/rules';
 
@@ -144,11 +145,15 @@ for (const id of MAP_IDS) {
     ...map.city.landmarks.filter(({ x, z }) => Math.abs(x) <= 36 && Math.abs(z) <= 24).map(({ x, z }) => ({ x, z })),
     map.city.market, map.city.communityBoard,
   ] : [];
-  const targets = map.city
+  const targets = map.voxelSandbox
+    ? [map.survival!.spawn, map.workshop.station]
+    : map.city
     ? [...map.survival!.resources.filter(({ x, z }) => Math.abs(x) <= 36 && Math.abs(z) <= 24), ...map.survival!.buildSites, map.workshop.station, ...localCityTargets]
     : [...map.hideSpots, ...map.keySpawns, ...map.generators, map.fuseBox, map.totem, map.evidence, map.workshop.station, ...map.workshop.materials, ...(map.survival ? [map.survival.spawn, ...map.survival.resources, ...map.survival.animals, ...map.survival.buildSites] : []), ...hunterSpawns, ...survivorSpawns, { x: 29, z: 0 }];
   for (const t of targets) {
-    const targetY = 'y' in t && typeof t.y === 'number' ? t.y : 0;
+    const targetY = map.voxelSandbox
+      ? voxelFloorAt(map.worldSeed ?? 1, t.x, t.z)
+      : 'y' in t && typeof t.y === 'number' ? t.y : 0;
     assert.ok(reached.some(r => Math.hypot(r.x - t.x, r.z - t.z) < 1.6 && Math.abs(r.y - targetY) < 1.5), `${id}: unreachable ${t.x},${t.z}`);
   }
   if (map.city) for (const point of [...map.city.districts, ...map.city.landmarks, ...map.city.floodZones, map.city.market, map.city.communityBoard]) {
@@ -307,6 +312,69 @@ console.log('maps: passed');
   run(g, 1);
   assert.equal(player.health, afterBuilding, 'built flood-safe shelter protects its nearby area');
   console.log('Kathmandu Survival: passed');
+}
+// The block-survival map stays separate from standard Wildwood and validates edits on the server.
+{
+  const seed = 0x40000000;
+  const terrain = generateVoxelChunk(3, -2, seed);
+  assert.deepEqual(generateVoxelChunk(3, -2, seed), terrain, 'a seed generates stable chunk contents');
+  assert.notDeepEqual(generateVoxelChunk(3, -2, seed + 1), terrain, 'different seeds generate different terrain');
+  const startingArea = generateVoxelChunk(0, 0, seed);
+  assert.equal(startingArea.some(([x, , z, kind]) => (kind === 'wood' || kind === 'leaves') && Math.hypot(x, z - 10) < 4), false,
+    'forest trees leave the player spawn clear');
+  assert.equal(startingArea.some(([x, , z, kind]) => (kind === 'wood' || kind === 'leaves') && Math.hypot(x - 6, z - 10) < 3), false,
+    'forest trees leave the workbench clear');
+
+  const g = new Game();
+  const player = g.add('voxel-solo', 'Voxel Solo', 'runner');
+  g.vote(player.id, 'wildwood_voxel');
+  assert.ok(g.start(() => 0.25));
+  assert.equal(g.map.id, 'wildwood_voxel');
+  assert.equal(g.map.voxelSandbox, true);
+  assert.equal(g.time, CFG.survivalPrep);
+  assert.equal(g.list.some(p => p.ai), false, 'voxel survival is cooperative');
+  assert.equal(g.view(player.id).voxel?.seed, seed, 'each match receives a world seed');
+  assert.ok(g.survivalResources.some(resource => resource.kind === 'berries'), 'procedural food spawns support hunger management');
+  player.survivalInventory.berries = 1; player.hunger = 20;
+  g.action(player.id, 'eat-berries');
+  assert.equal(player.hunger, 48, 'foraged berries restore hunger in the block mode');
+
+  let target: { x: number; y: number; z: number } | undefined;
+  for (let x = -6; x <= 6 && !target; x++) for (let z = 2; z <= 18; z++) {
+    const y = voxelHeightAt(seed, x, z);
+    if (naturalVoxelBlockAt(seed, x, y, z) === 'grass'
+      && naturalVoxelBlockAt(seed, x, y, z + 1) === 'grass'
+      && voxelHeightAt(seed, x, z + 1) === y
+      && voxelHeightAt(seed, x, z + 2) === y) {
+      target = { x, y, z };
+      break;
+    }
+  }
+  assert.ok(target, 'test seed has a flat pair of adjacent grass blocks');
+  put(player, { x: target!.x, z: target!.z + 2, y: voxelFloorAt(seed, target!.x, target!.z + 2) });
+  player.yaw = 0;
+  const mined = g.voxelAction(player.id, 'mine', target);
+  assert.equal(mined.ok, true, 'a reachable block can be mined');
+  assert.equal(player.voxelInventory.grass, 1, 'mining adds the block to inventory');
+  assert.equal(g.voxelAction(player.id, 'mine', target).ok, false, 'an already-mined block cannot be mined twice');
+  assert.equal(g.selectVoxelBlock(player.id, 'grass'), true, 'an available block can be selected');
+  assert.equal(g.voxelAction(player.id, 'place', {
+    ...target!, support: { x: target!.x, y: target!.y, z: target!.z + 1 },
+  }).ok, true, 'a block can be placed against a reachable face');
+  assert.equal(player.voxelInventory.grass, 0, 'placing consumes a block');
+  assert.equal(g.voxelAction(player.id, 'place', {
+    ...target!, support: { x: target!.x, y: target!.y, z: target!.z + 1 },
+  }).ok, false, 'placing into an occupied cell is rejected');
+
+  put(player, g.map.workshop.station);
+  player.voxelInventory.wood = 3; player.voxelInventory.stone = 2;
+  assert.equal(g.craft(player.id, 'pickaxe').ok, true, 'a pickaxe can be crafted at the workbench');
+  assert.equal(player.voxelTools.pickaxe, true);
+  assert.equal(player.voxelInventory.wood, 0);
+  assert.equal(g.voxelAction(player.id, 'mine', { x: 0.5, y: 1, z: 1 }).ok, false, 'fractional block coordinates are rejected');
+  assert.equal(MAPS.wildwood.voxelSandbox, false, 'the original Wildwood mode is unchanged');
+  assert.deepEqual(MAPS.wildwood.workshop.station, { x: 0, z: 9 }, 'the original Wildwood crafting station stays in place');
+  console.log('voxel survival: passed');
 }
 // workshop materials are shared pickups; crafting is survivor-only, nearby, and consumes ingredients once
 {

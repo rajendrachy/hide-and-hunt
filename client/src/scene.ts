@@ -4,11 +4,15 @@ import { MAPS, exitDoor, Box, MapDef, worldTreesNear, WORLD_CHUNK_SIZE } from '.
 import { LINES_BY_LANG, LineId, Lang, CHARS, SURVIVAL_CHARS } from '../../shared/chars';
 import { buildCharacter, animate, Rig } from './characters';
 import { step, CFG } from '../../shared/rules';
+import { generateVoxelChunk, voxelFloorAt, VOXEL_BLOCKS, VOXEL_CHUNK_SIZE } from '../../shared/voxel';
+import type { VoxelBlock, VoxelCell } from '../../shared/voxel';
 import type { View } from '../../server/game';
 import type { Quality } from './settings';
 
 export type Controls = { jx: number; jy: number; sprint: boolean; use: boolean; yaw: number; pitch: number; turn?: number };
 const PRESET = { low: { scale: 0.6, cap: 30, far: 17 }, balanced: { scale: 0.78, cap: 60, far: 24 }, high: { scale: 1, cap: 60, far: 34 } };
+const VOXEL_RENDER_RADIUS = 2;
+type VoxelView = NonNullable<View['voxel']>;
 
 function texture(base: string, line: string, kind: 'planks' | 'paper' | 'brick' | 'ground' | 'asphalt' | 'pavers') {
   const c = document.createElement('canvas'); c.width = c.height = 256;
@@ -97,8 +101,12 @@ const boxGeo = (b: Box) => {
 
 export function createScene(canvas: HTMLCanvasElement, controls: Controls, getView: () => View | null,
   send: (input: object) => void, quality: () => Quality, onDowngrade: () => void, getWatch: () => number = () => 0) {
-  const map = MAPS[getView()?.map ?? 'mansion'], { walls, furniture, hideSpots, generators, lamps, theme } = map;
+  const firstView = getView();
+  const mapBase = MAPS[firstView?.map ?? 'mansion'];
+  const map = { ...mapBase, worldSeed: firstView?.voxel?.seed ?? mapBase.worldSeed };
+  const { walls, furniture, hideSpots, generators, lamps, theme } = map;
   const survivalMode = map.mode === 'survival';
+  const voxelMode = !!map.voxelSandbox;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(theme.sky);
@@ -117,11 +125,36 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     geos.forEach(g => g.dispose());
     return add(new THREE.Mesh(merged, own(new THREE.MeshBasicMaterial({ map: own(tex), vertexColors: true }))));
   };
-  const floorSize = map.unbounded ? 320 : map.city ? 400 : 80;
-  const floor = new THREE.PlaneGeometry(floorSize, map.city ? floorSize : map.unbounded ? floorSize : 56, 1, 1);
-  floor.rotateX(-Math.PI / 2);
-  if (!map.city && !map.unbounded) floor.translate(-3, 0, 0);
-  const floorMesh = staticMesh([bake(floor, map)], texture(...theme.floor, map.city ? 'pavers' : map.unbounded ? 'ground' : 'planks'));
+  const floorMesh = voxelMode ? null : (() => {
+    const floorSize = map.unbounded ? 320 : map.city ? 400 : 80;
+    const floor = new THREE.PlaneGeometry(floorSize, map.city ? floorSize : map.unbounded ? floorSize : 56, 1, 1);
+    floor.rotateX(-Math.PI / 2);
+    if (!map.city && !map.unbounded) floor.translate(-3, 0, 0);
+    return staticMesh([bake(floor, map)], texture(...theme.floor, map.city ? 'pavers' : map.unbounded ? 'ground' : 'planks'));
+  })();
+  const voxelMeshes = new Map<VoxelBlock, THREE.InstancedMesh>();
+  const voxelCells = new Map<VoxelBlock, VoxelCell[]>();
+  const voxelRaycaster = new THREE.Raycaster();
+  const voxelTransform = new THREE.Object3D();
+  let voxelChunkSignature = '';
+  if (voxelMode) {
+    const geometry = own(new THREE.BoxGeometry(1, 1, 1));
+    const colors: Record<VoxelBlock, number> = {
+      grass: 0x649653, dirt: 0x886647, stone: 0x8c9697, wood: 0x795238, leaves: 0x3e773e,
+    };
+    for (const kind of VOXEL_BLOCKS) {
+      const mesh = new THREE.InstancedMesh(
+        geometry,
+        own(new THREE.MeshLambertMaterial({ color: colors[kind], flatShading: true })),
+        30_000,
+      );
+      mesh.count = 0;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      add(mesh);
+      voxelMeshes.set(kind, mesh);
+      voxelCells.set(kind, []);
+    }
+  }
   if (map.city) {
     const roadGeometries = map.city.roads.map(road => {
       const geometry = new THREE.PlaneGeometry(road.w, road.d);
@@ -255,7 +288,8 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   }
   staticMesh(furniture.map(b => bake(boxGeo(b), map, 1.1)), texture(...theme.prop, 'planks'));
   const bench = add(new THREE.Group());
-  bench.position.set(map.workshop.station.x, 0, map.workshop.station.z);
+  const benchY = voxelMode ? voxelFloorAt(map.worldSeed ?? 1, map.workshop.station.x, map.workshop.station.z) : 0;
+  bench.position.set(map.workshop.station.x, benchY, map.workshop.station.z);
   const benchWood = mat(0x50351f), benchTop = mat(0x27664c), benchGlow = mat(0x7ddf8a, { fog: false });
   const benchLegGeo = own(new THREE.BoxGeometry(0.14, 0.78, 0.14));
   const benchTopGeo = own(new THREE.BoxGeometry(1.9, 0.18, 0.84));
@@ -272,7 +306,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   rune.position.set(0, 0.94, 0);
   bench.add(rune);
   const benchLamp = add(new THREE.PointLight(0x74ffb2, 1.5, 5));
-  benchLamp.position.set(map.workshop.station.x, 1.25, map.workshop.station.z);
+  benchLamp.position.set(map.workshop.station.x, benchY + 1.25, map.workshop.station.z);
   // Towering 5-story upper architecture (stories 2, 3, 4 & 5 above y=4) for grand scale
   if (map.id !== 'forest' && !survivalMode) {
     const upperStories = [
@@ -343,12 +377,12 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const treeLowerCanopyGeo = own(new THREE.ConeGeometry(1.8, 2.8, 8));
   const broadleafGeo = own(new THREE.IcosahedronGeometry(1, 1));
   const forestBushGeo = own(new THREE.DodecahedronGeometry(1, 0));
-  const forestTrunks = map.unbounded ? add(new THREE.InstancedMesh(treeTrunkGeo, mat(0x59402b), 2000)) : null;
-  const forestCanopies = map.unbounded ? add(new THREE.InstancedMesh(treeCanopyGeo, mat(0x315b36), 2000)) : null;
-  const forestLowerCanopies = map.unbounded ? add(new THREE.InstancedMesh(treeLowerCanopyGeo, mat(0x294a2e), 2000)) : null;
-  const forestBroadleaf = map.unbounded ? add(new THREE.InstancedMesh(broadleafGeo, mat(0x376b3b), 2000)) : null;
-  const forestBroadleafLow = map.unbounded ? add(new THREE.InstancedMesh(broadleafGeo, mat(0x315c35), 2000)) : null;
-  const forestBushes = map.unbounded ? add(new THREE.InstancedMesh(forestBushGeo, mat(0x3c6738), 700)) : null;
+  const forestTrunks = map.unbounded && !voxelMode ? add(new THREE.InstancedMesh(treeTrunkGeo, mat(0x59402b), 2000)) : null;
+  const forestCanopies = map.unbounded && !voxelMode ? add(new THREE.InstancedMesh(treeCanopyGeo, mat(0x315b36), 2000)) : null;
+  const forestLowerCanopies = map.unbounded && !voxelMode ? add(new THREE.InstancedMesh(treeLowerCanopyGeo, mat(0x294a2e), 2000)) : null;
+  const forestBroadleaf = map.unbounded && !voxelMode ? add(new THREE.InstancedMesh(broadleafGeo, mat(0x376b3b), 2000)) : null;
+  const forestBroadleafLow = map.unbounded && !voxelMode ? add(new THREE.InstancedMesh(broadleafGeo, mat(0x315c35), 2000)) : null;
+  const forestBushes = map.unbounded && !voxelMode ? add(new THREE.InstancedMesh(forestBushGeo, mat(0x3c6738), 700)) : null;
   const treeTransform = new THREE.Object3D();
   let forestChunkKey = '';
   const updateForest = (x: number, z: number) => {
@@ -419,6 +453,81 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     if (forestBroadleaf.instanceColor) forestBroadleaf.instanceColor.needsUpdate = true;
     if (forestBroadleafLow.instanceColor) forestBroadleafLow.instanceColor.needsUpdate = true;
     if (forestBushes.instanceColor) forestBushes.instanceColor.needsUpdate = true;
+  };
+  const voxelCellIndex = new Map<string, VoxelCell>();
+  const voxelEditKey = (voxel: VoxelView) => voxel.edits.map(edit => edit.join(',')).join(';');
+  const rebuildVoxelChunks = (x: number, z: number, voxel: VoxelView) => {
+    if (!voxelMode) return;
+    const centerX = Math.floor(x / VOXEL_CHUNK_SIZE);
+    const centerZ = Math.floor(z / VOXEL_CHUNK_SIZE);
+    const key = `${voxel.seed}:${centerX}:${centerZ}:${voxelEditKey(voxel)}`;
+    if (key === voxelChunkSignature) return;
+    voxelChunkSignature = key;
+    voxelCells.forEach(cells => cells.length = 0);
+    voxelCellIndex.clear();
+    const minChunkX = centerX - VOXEL_RENDER_RADIUS;
+    const maxChunkX = centerX + VOXEL_RENDER_RADIUS;
+    const minChunkZ = centerZ - VOXEL_RENDER_RADIUS;
+    const maxChunkZ = centerZ + VOXEL_RENDER_RADIUS;
+    const addCell = (cell: VoxelCell) => {
+      const [cellX, cellY, cellZ, kind] = cell;
+      const cellKey = `${cellX},${cellY},${cellZ}`;
+      voxelCellIndex.set(cellKey, cell);
+      const cells = voxelCells.get(kind);
+      if (!cells) return;
+      cells.push(cell);
+    };
+    for (let chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+      for (let chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+        for (const cell of generateVoxelChunk(chunkX, chunkZ, voxel.seed)) addCell(cell);
+      }
+    }
+    for (const edit of voxel.edits) {
+      const [editX, editY, editZ, editKind] = edit;
+      const chunkX = Math.floor(editX / VOXEL_CHUNK_SIZE);
+      const chunkZ = Math.floor(editZ / VOXEL_CHUNK_SIZE);
+      if (chunkX < minChunkX || chunkX > maxChunkX || chunkZ < minChunkZ || chunkZ > maxChunkZ) continue;
+      const cellKey = `${editX},${editY},${editZ}`;
+      const natural = voxelCellIndex.get(cellKey);
+      if (natural) {
+        const cells = voxelCells.get(natural[3]);
+        const index = cells?.findIndex(cell => cell[0] === editX && cell[1] === editY && cell[2] === editZ) ?? -1;
+        if (index >= 0) cells?.splice(index, 1);
+      }
+      if (editKind !== 'air') addCell(edit as VoxelCell);
+    }
+    for (const [kind, mesh] of voxelMeshes) {
+      const cells = voxelCells.get(kind) ?? [];
+      const limit = Math.min(cells.length, mesh.instanceMatrix.count);
+      for (let i = 0; i < limit; i++) {
+        const cell = cells[i];
+        voxelTransform.position.set(cell[0], cell[1] + 0.5, cell[2]);
+        voxelTransform.rotation.set(0, 0, 0);
+        voxelTransform.scale.setScalar(1);
+        voxelTransform.updateMatrix();
+        mesh.setMatrixAt(i, voxelTransform.matrix);
+      }
+      mesh.count = limit;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  };
+  const getVoxelTarget = (action: 'mine' | 'place') => {
+    if (!voxelMode) return null;
+    voxelRaycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    voxelRaycaster.far = 6;
+    const hit = voxelRaycaster.intersectObjects(Array.from(voxelMeshes.values()), false).find(item => item.instanceId !== undefined);
+    if (!hit || hit.instanceId === undefined || !hit.face) return null;
+    const kind = Array.from(voxelMeshes.entries()).find(([, mesh]) => mesh === hit.object)?.[0];
+    const cell = kind ? voxelCells.get(kind)?.[hit.instanceId] : undefined;
+    if (!cell) return null;
+    if (action === 'mine') return { x: cell[0], y: cell[1], z: cell[2] };
+    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    return {
+      x: cell[0] + Math.round(normal.x),
+      y: cell[1] + Math.round(normal.y),
+      z: cell[2] + Math.round(normal.z),
+      support: { x: cell[0], y: cell[1], z: cell[2] },
+    };
   };
   // Carnival festoon bulbs along the midway booths
   if (map.id === 'carnival') {
@@ -668,11 +777,14 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   evGroup.add(new THREE.Mesh(own(new THREE.BoxGeometry(0.28, 0.09, 0.14)), mat(0x4de8ff, { fog: false })));
 
   // Pools: objects are reused and only shown or hidden.
-  const pool = (n: number, make: () => THREE.Object3D) => {
+  const pool = (n: number, make: () => THREE.Object3D, followVoxelTerrain = false) => {
     const items = Array.from({ length: n }, () => { const o = add(make()); o.visible = false; return o; });
     return (list: number[][], y: number, each?: (o: THREE.Object3D, i: number) => void) => items.forEach((o, i) => {
       o.visible = i < list.length;
-      if (o.visible) { o.position.set(list[i][0], y, list[i][1]); each?.(o, i); }
+      if (o.visible) {
+        const ground = followVoxelTerrain ? voxelFloorAt(map.worldSeed ?? 1, list[i][0], list[i][1]) : 0;
+        o.position.set(list[i][0], ground + y, list[i][1]); each?.(o, i);
+      }
     });
   };
   // Ornate 3D key geometry (bow + shaft + two teeth)
@@ -771,8 +883,8 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const stoneMat = mat(0x9ca5a1);
   const berryGeo = own(new THREE.SphereGeometry(0.12, 8, 6));
   const berryMat = mat(0xb72d53, { fog: false });
-  const woodPool = pool(24, () => new THREE.Mesh(woodGeo, woodMat));
-  const stonePool = pool(12, () => new THREE.Mesh(stoneGeo, stoneMat));
+  const woodPool = pool(24, () => new THREE.Mesh(woodGeo, woodMat), voxelMode);
+  const stonePool = pool(12, () => new THREE.Mesh(stoneGeo, stoneMat), voxelMode);
   const berryPool = pool(16, () => {
     const bunch = new THREE.Group();
     for (const [x, y, z] of [[-0.12, 0, 0], [0.12, 0.03, 0], [0, 0.08, 0.12]]) {
@@ -780,7 +892,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       berry.position.set(x, y, z); bunch.add(berry);
     }
     return bunch;
-  });
+  }, voxelMode);
   const animalBodyGeo = own(new THREE.SphereGeometry(0.46, 9, 7));
   const animalHeadGeo = own(new THREE.SphereGeometry(0.22, 8, 6));
   const animalLegGeo = own(new THREE.CylinderGeometry(0.055, 0.07, 0.4, 5));
@@ -1025,6 +1137,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       floorMesh.position.z = Math.floor(me.z / 48) * 48;
       updateForest(me.x, me.z);
     }
+    if (voxelMode && v.voxel) rebuildVoxelChunks(me.x, me.z, v.voxel);
     const c = Math.cos(controls.yaw), s = Math.sin(controls.yaw);
     const mx = c * controls.jx - s * controls.jy, mz = -s * controls.jx - c * controls.jy;
     const hunter = m.role === 'hunter';
@@ -1060,7 +1173,17 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     const worldFar = map.unbounded ? 110 : map.city ? 300 : PRESET[q].far + repaired * 1.5;
     const far = v.blackout ? 7 : worldFar;
     fog.far = THREE.MathUtils.lerp(fog.far, far, dt * (v.blackout ? 8 : 2));
-    fog.color.setHex(v.frenzy ? 0x1c0408 : v.city?.rain ? 0x182634 : theme.sky); (scene.background as THREE.Color).copy(fog.color);
+    if (voxelMode && v.voxel) {
+      const daylight = 0.5 + 0.5 * Math.sin(v.voxel.time * Math.PI * 2 - Math.PI / 2);
+      hemi.intensity = 0.18 + daylight * 1.15;
+      const daySky = new THREE.Color(0x87b8d5);
+      const nightSky = new THREE.Color(0x101b31);
+      fog.color.copy(nightSky).lerp(daySky, daylight);
+      fog.far = 82;
+    } else {
+      fog.color.setHex(v.frenzy ? 0x1c0408 : v.city?.rain ? 0x182634 : theme.sky);
+    }
+    (scene.background as THREE.Color).copy(fog.color);
     rain.visible = !!v.city?.rain;
     if (rain.visible) {
       rain.position.set(me.x, me.y, me.z);
@@ -1152,6 +1275,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
 
   return {
     jump: () => { if (canJump && me.vy === 0) me.vy = 5; },
+    voxelTarget: getVoxelTarget,
     bubble: (id: string, line: LineId, lang: Lang = 'en') => {
       const a = avatars.get(id);
       if (!a) return;

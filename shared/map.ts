@@ -26,13 +26,13 @@ export type CityDef = {
   coveredPlaces: (Pt & { radius: number })[];
 };
 export type GameMode = 'ghost' | 'survival';
-export type MapId = 'mansion' | 'school' | 'forest' | 'carnival' | 'wildwood' | 'kathmandu';
+export type MapId = 'mansion' | 'school' | 'forest' | 'carnival' | 'wildwood' | 'wildwood_voxel' | 'kathmandu';
 export type MapDef = {
   id: MapId; name: string; info: string; walls: Box[]; furniture: Box[]; decks: Deck[]; ramps: Ramp[];
   hideSpots: Pt[]; keySpawns: Pt[]; generators: Pt[]; lamps: Pt[]; bells: Pt[]; itemSpawns: Pt[];
   fuseBox: Pt; totem: Pt; evidence: Pt; workshop: { station: Pt; materials: MaterialSpawn[] };
   mode?: GameMode; survival?: SurvivalDef; city?: CityDef;
-  bounds?: MapBounds; unbounded?: boolean; worldSeed?: number;
+  bounds?: MapBounds; unbounded?: boolean; worldSeed?: number; voxelSandbox?: boolean;
   theme: { sky: number; floor: [string, string]; wall: [string, string]; prop: [string, string]; hide: [string, string]; light: [number, number, number] };
 };
 const T = 0.5;
@@ -196,7 +196,7 @@ const multiFloorRamps: Ramp[] = [
   { x1: -11, z1: 0, y1: 10.2, x2: -5.5, z2: 0, y2: 13.6, hw: 1.9 },
 ];
 
-const ghostMaps: Record<Exclude<MapId, 'wildwood' | 'kathmandu'>, MapDef> = {
+const ghostMaps: Record<Exclude<MapId, 'wildwood' | 'wildwood_voxel' | 'kathmandu'>, MapDef> = {
   mansion: {
     id: 'mansion', name: 'Grand 5-Floor Mansion', info: 'Huge 5-story estate with staircases & halls',
     walls: [...outer, ...workshopWalls,
@@ -313,6 +313,62 @@ for (let lane = -5; lane <= 5; lane++) {
   kathmanduRoads.push({ x: offset, z: 0, w: 8, d: 368, h: 0.04 });
   kathmanduRoads.push({ x: 0, z: offset, w: 368, d: 8, h: 0.04 });
 }
+const wildwoodSurvival: SurvivalDef = {
+  spawn: { x: 0, z: 10 },
+  enemies: [],
+  resources: [
+    { x: -24, z: 3, kind: 'wood', amount: 3 },
+    { x: -8, z: -11, kind: 'wood', amount: 2 },
+    { x: 16, z: 3, kind: 'wood', amount: 3 },
+    { x: 23, z: -15, kind: 'wood', amount: 2 },
+    { x: 10, z: -20, kind: 'stone', amount: 2 },
+    { x: -15, z: 20, kind: 'stone', amount: 2 },
+    { x: 22, z: 10, kind: 'stone', amount: 2 },
+    { x: -8, z: 6, kind: 'berries', amount: 2 },
+    { x: 8, z: -8, kind: 'berries', amount: 2 },
+    { x: 25, z: 18, kind: 'berries', amount: 2 },
+  ],
+  animals: [
+    { x: -12, z: 2, kind: 'deer' },
+    { x: 16, z: -4, kind: 'boar' },
+    { x: 12, z: 17, kind: 'deer' },
+  ],
+  buildSites: [
+    { x: 0, z: 13, kind: 'campfire' },
+    { x: 5, z: 12, kind: 'shelter' },
+    { x: -5, z: 12, kind: 'garden' },
+  ],
+};
+const makeWildwood = (id: 'wildwood' | 'wildwood_voxel'): MapDef => {
+  const voxelSandbox = id === 'wildwood_voxel';
+  return {
+    ...ghostMaps.forest,
+    id,
+    name: voxelSandbox ? 'Wildwood · Block Survival' : 'Wildwood Survival',
+    info: voxelSandbox
+      ? 'A seeded, endless voxel wilderness. Mine, craft and build with friends.'
+      : 'An endless, procedurally generated forest with distant cabins, wildlife, resources and a shared camp.',
+    mode: 'survival',
+    walls: voxelSandbox ? [] : ghostMaps.forest.walls.filter(wall => !outer.includes(wall) && !workshopWalls.includes(wall) && wall.h <= 4),
+    furniture: voxelSandbox ? [] : ghostMaps.forest.furniture.filter(item => !workshopFurniture.includes(item)),
+    hideSpots: [],
+    keySpawns: [],
+    generators: [],
+    bells: [],
+    itemSpawns: [],
+    fuseBox: { x: 25, z: -21 },
+    totem: { x: 14, z: -14.5 },
+    evidence: { x: 14, z: -14.5 },
+    workshop: { station: voxelSandbox ? { x: 6, z: 10 } : { x: 0, z: 9 }, materials: [] },
+    unbounded: true,
+    worldSeed: 8848,
+    voxelSandbox,
+    survival: voxelSandbox
+      ? { ...wildwoodSurvival, resources: wildwoodSurvival.resources.filter(resource => resource.kind === 'berries'), animals: [], enemies: [], buildSites: [] }
+      : wildwoodSurvival,
+    theme: { sky: 0x91b6c5, floor: ['#526246', '#293d29'], wall: ['#644a36', '#382a20'], prop: ['#72593b', '#3e3322'], hide: ['#2f4a2c', '#152414'], light: [0.92, 1, 0.78] },
+  };
+};
 export const MAPS: Record<MapId, MapDef> = {
   ...ghostMaps,
   kathmandu: {
@@ -380,52 +436,7 @@ export const MAPS: Record<MapId, MapDef> = {
     },
     theme: { sky: 0x91b4ca, floor: ['#817e73', '#4b4b45'], wall: ['#ab654b', '#694633'], prop: ['#aa8154', '#654a32'], hide: ['#4d3929', '#241b15'], light: [1, 0.96, 0.84] },
   },
-  wildwood: {
-    ...ghostMaps.forest,
-    id: 'wildwood',
-    name: 'Wildwood Survival',
-    info: 'An endless, procedurally generated forest with distant cabins, wildlife, resources and a shared camp.',
-    mode: 'survival',
-    walls: ghostMaps.forest.walls.filter(wall => !outer.includes(wall) && !workshopWalls.includes(wall) && wall.h <= 4),
-    furniture: ghostMaps.forest.furniture.filter(item => !workshopFurniture.includes(item)),
-    hideSpots: [],
-    keySpawns: [],
-    generators: [],
-    bells: [],
-    itemSpawns: [],
-    fuseBox: { x: 25, z: -21 },
-    totem: { x: 14, z: -14.5 },
-    evidence: { x: 14, z: -14.5 },
-    workshop: { station: { x: 0, z: 9 }, materials: [] },
-    unbounded: true,
-    worldSeed: 8848,
-    survival: {
-      spawn: { x: 0, z: 10 },
-      enemies: [],
-      resources: [
-        { x: -24, z: 3, kind: 'wood', amount: 3 },
-        { x: -8, z: -11, kind: 'wood', amount: 2 },
-        { x: 16, z: 3, kind: 'wood', amount: 3 },
-        { x: 23, z: -15, kind: 'wood', amount: 2 },
-        { x: 10, z: -20, kind: 'stone', amount: 2 },
-        { x: -15, z: 20, kind: 'stone', amount: 2 },
-        { x: 22, z: 10, kind: 'stone', amount: 2 },
-        { x: -8, z: 6, kind: 'berries', amount: 2 },
-        { x: 8, z: -8, kind: 'berries', amount: 2 },
-        { x: 25, z: 18, kind: 'berries', amount: 2 },
-      ],
-      animals: [
-        { x: -12, z: 2, kind: 'deer' },
-        { x: 16, z: -4, kind: 'boar' },
-        { x: 12, z: 17, kind: 'deer' },
-      ],
-      buildSites: [
-        { x: 0, z: 13, kind: 'campfire' },
-        { x: 5, z: 12, kind: 'shelter' },
-        { x: -5, z: 12, kind: 'garden' },
-      ],
-    },
-    theme: { sky: 0x91b6c5, floor: ['#526246', '#293d29'], wall: ['#644a36', '#382a20'], prop: ['#72593b', '#3e3322'], hide: ['#2f4a2c', '#152414'], light: [0.92, 1, 0.78] },
-  },
+  wildwood: makeWildwood('wildwood'),
+  wildwood_voxel: makeWildwood('wildwood_voxel'),
 };
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
