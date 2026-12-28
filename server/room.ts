@@ -32,6 +32,9 @@ export class HideRoom extends Room {
       if (!this.game.selectVoxelBlock(c.sessionId, kind)) c.send('craftResult', { ok: false, message: 'You do not have that block.' });
     });
     this.onMessage('ready', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby') p.ready = !!v; });
+    this.onMessage('survivalDuration', (c, seconds) => {
+      if (c.sessionId === this.host) this.game.setSurvivalDuration(seconds);
+    });
     this.onMessage('char', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby' && [...CHARS, ...SURVIVAL_CHARS].some(x => x.id === v)) p.char = v; });
     this.onMessage('start', c => {
       const others = this.game.list.filter(p => !p.ai && p.id !== this.host);

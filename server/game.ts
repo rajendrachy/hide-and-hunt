@@ -1,7 +1,7 @@
 /** All match rules. Pure logic, no networking, so it can be tested directly. */
 import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt, CraftingMaterial, SurvivalResourceKind, WildlifeKind, StructureKind, BuildSite, WORLD_CHUNK_SIZE, worldResourcesInChunk, worldAnimalsInChunk, worldEnemiesInChunk } from '../shared/map';
 import { HUNTERS, LineId, SURVIVAL_CHARS, ThreatBark } from '../shared/chars';
-import { CFG, CHARS, step, Input, Move } from '../shared/rules';
+import { CFG, CHARS, step, Input, Move, SURVIVAL_TIME_OPTIONS } from '../shared/rules';
 import { DEFAULT_LOADOUT } from '../shared/cosmetics';
 import type { CosmeticLoadout } from '../shared/cosmetics';
 import { VOXEL_BLOCKS, naturalVoxelBlockAt, voxelFloorAt } from '../shared/voxel';
@@ -28,8 +28,18 @@ export type Say = { id: string; line: LineId };
 export type Noise = { x: number; z: number; t: number };
 export type Phase = 'lobby' | 'prep' | 'playing' | 'results';
 type MatchEvent = 'second-wind' | 'hunter-rush' | 'echoing-footsteps';
+type SurvivalObjectiveId = 'gather' | 'hunt' | 'craft' | 'build' | 'mine';
+const SURVIVAL_OBJECTIVES: Record<SurvivalObjectiveId, { label: string; target: number }> = {
+  gather: { label: 'Gather 6 supplies', target: 6 },
+  hunt: { label: 'Hunt 2 animals or bandits', target: 2 },
+  craft: { label: 'Craft a survival tool', target: 1 },
+  build: { label: 'Build a camp structure', target: 1 },
+  mine: { label: 'Mine 8 blocks', target: 8 },
+};
 const VOXEL_DAY_SECONDS = 600;
 const VOXEL_MEAL_HUNGER = 100 / 3;
+const SURVIVAL_OBJECTIVE_SECONDS = 300;
+const SURVIVAL_OBJECTIVE_XP = 5;
 type SurvivalResource = Pt & { kind: SurvivalResourceKind; amount: number; taken: boolean; worldChunk?: string };
 type Wildlife = Pt & { kind: WildlifeKind; alive: boolean; worldChunk?: string };
 type Threat = Move & {
@@ -70,6 +80,7 @@ export class Game {
   players = new Map<string, Player>();
   phase: Phase = 'lobby';
   time = 0;
+  survivalDuration = CFG.survivalMatch;
   keys: (Pt & { taken: boolean })[] = [];
   items: (Pt & { kind: 'stick' | 'shield'; taken: boolean })[] = [];
   materials: (Pt & { kind: CraftingMaterial; taken: boolean })[] = [];
@@ -109,6 +120,10 @@ export class Game {
   private festivalProgress = 0;
   private festivalComplete = false;
   private worldClock = 0;
+  private survivalObjectiveIndex = 0;
+  private survivalObjectiveProgress = 0;
+  private survivalObjectiveTime = SURVIVAL_OBJECTIVE_SECONDS;
+  private survivalObjectiveCompletions = 0;
   private voxelEdits = new Map<string, VoxelBlock | 'air'>();
   private worldChunkStates = new Map<string, { resources: SurvivalResource[]; animals: Wildlife[]; enemies: Threat[] }>();
   private activeWorldChunks = new Set<string>();
@@ -116,7 +131,44 @@ export class Game {
   catchRoll: () => number = Math.random;
   get frenzy() { return this.phase === 'playing' && this.time <= CFG.frenzy; }
 
+  setSurvivalDuration(seconds: unknown) {
+    if (this.phase !== 'lobby' || typeof seconds !== 'number' || !SURVIVAL_TIME_OPTIONS.includes(seconds)) return false;
+    this.survivalDuration = seconds;
+    return true;
+  }
+
+  private survivalObjectiveIds(): SurvivalObjectiveId[] {
+    return this.map.voxelSandbox ? ['gather', 'mine', 'craft', 'build'] : ['gather', 'hunt', 'craft', 'build'];
+  }
+
+  private currentSurvivalObjective() {
+    const ids = this.survivalObjectiveIds();
+    const id = ids[this.survivalObjectiveIndex % ids.length];
+    const config = SURVIVAL_OBJECTIVES[id];
+    return {
+      id,
+      label: id === 'build' && this.map.voxelSandbox ? 'Place 8 blocks to build' : config.label,
+      target: id === 'build' && this.map.voxelSandbox ? 8 : config.target,
+    };
+  }
+
+  private rotateSurvivalObjective(completed = false) {
+    if (completed) this.survivalObjectiveCompletions++;
+    this.survivalObjectiveIndex++;
+    this.survivalObjectiveProgress = 0;
+    this.survivalObjectiveTime = SURVIVAL_OBJECTIVE_SECONDS;
+  }
+
+  private progressSurvivalObjective(id: SurvivalObjectiveId, amount = 1) {
+    if (this.phase !== 'playing' || this.map.mode !== 'survival' || amount <= 0) return;
+    const objective = this.currentSurvivalObjective();
+    if (objective.id !== id) return;
+    this.survivalObjectiveProgress = Math.min(objective.target, this.survivalObjectiveProgress + amount);
+    if (this.survivalObjectiveProgress >= objective.target) this.rotateSurvivalObjective(true);
+  }
+
   private near(a: Pt, b: Pt, r: number) {
+    if (this.map.voxelSandbox) return dist(a, b) < r;
     if (Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2.2) return false;
     const high = (a.y ?? 0) >= 3.0 && (b.y ?? 0) >= 3.0;
     return dist(a, b) < r && (high || clearLine(a, b, this.map.walls));
@@ -308,6 +360,7 @@ export class Game {
           return { ok: false, message: `A ${recipe} needs ${cost.wood} wood and ${cost.stone} stone.` };
         bag.wood -= cost.wood; bag.stone -= cost.stone;
         tools[recipe] = true;
+        this.progressSurvivalObjective('craft');
         return { ok: true, message: `${recipe[0].toUpperCase()}${recipe.slice(1)} crafted at the workbench.` };
       }
       return { ok: false, message: 'That voxel recipe is not available.' };
@@ -319,6 +372,7 @@ export class Game {
         if (bag.wood < 2 || bag.stone < 1) return { ok: false, message: 'A Hatchet needs 2 wood and 1 stone.' };
         bag.wood -= 2; bag.stone--;
         p.hatchet = true;
+        this.progressSurvivalObjective('craft');
         return { ok: true, message: 'Hatchet crafted — gather one extra wood at each grove.' };
       }
       if (recipe === 'spear') {
@@ -326,6 +380,7 @@ export class Game {
         if (bag.wood < 2 || bag.stone < 2) return { ok: false, message: 'A Hunting Spear needs 2 wood and 2 stone.' };
         bag.wood -= 2; bag.stone -= 2;
         p.spear = true;
+        this.progressSurvivalObjective('craft');
         return { ok: true, message: 'Hunting Spear crafted — hunt faster and collect extra meat.' };
       }
       return { ok: false, message: 'That Survival recipe is not available.' };
@@ -410,6 +465,7 @@ export class Game {
         || (kind === 'stone' && player.voxelTools.pickaxe)
         || ((kind === 'grass' || kind === 'dirt') && player.voxelTools.shovel) ? 1 : 0;
       player.voxelInventory[kind] += 1 + bonus;
+      this.progressSurvivalObjective('mine');
       return { ok: true, message: `Mined ${kind}${bonus ? ' · tool bonus' : ''}.` };
     }
     if (action !== 'place' || this.voxelBlockAt(x, y, z)) return { ok: false, message: 'That space is occupied.' };
@@ -431,6 +487,7 @@ export class Game {
     if (player.voxelInventory[kind] <= 0) return { ok: false, message: `You have no ${kind} blocks.` };
     this.voxelEdits.set(key, kind);
     player.voxelInventory[kind]--;
+    this.progressSurvivalObjective('build');
     return { ok: true, message: `Placed ${kind}.` };
   }
 
@@ -456,6 +513,7 @@ export class Game {
       p.survivalInventory[resource as keyof Player['survivalInventory']] -= amount;
     site.built = true;
     if (p.char === 'builder') p.abilityLeft = 0;
+    this.progressSurvivalObjective('build');
     return { ok: true, message: `${site.kind[0].toUpperCase()}${site.kind.slice(1)} built!` };
   }
 
@@ -476,6 +534,10 @@ export class Game {
       : selectedMap;
     this.voxelEdits.clear();
     this.worldClock = 0;
+    this.survivalObjectiveIndex = 0;
+    this.survivalObjectiveProgress = 0;
+    this.survivalObjectiveTime = SURVIVAL_OBJECTIVE_SECONDS;
+    this.survivalObjectiveCompletions = 0;
 
     if (this.map.mode === 'survival') {
       const spawn = this.map.survival!.spawn;
@@ -591,11 +653,16 @@ export class Game {
     this.time -= dt;
     if (this.phase === 'results') { if (this.time <= 0) this.toLobby(); return; }
     if (this.phase === 'prep' && this.time <= 0) {
-      this.phase = 'playing'; this.time = CFG.match;
+      this.phase = 'playing'; this.time = this.map.mode === 'survival' ? this.survivalDuration : CFG.match;
       for (const p of this.list)
         this.say(p, this.map.mode === 'survival' ? 'survivalGo' : p.role === 'hunter' ? 'hunt' : 'go');
     }
     else if (this.phase === 'playing' && this.time <= 0) return this.end(this.map.mode === 'survival' ? 'survivors' : 'hunters');
+
+    if (this.phase === 'playing' && this.map.mode === 'survival') {
+      this.survivalObjectiveTime = Math.max(0, this.survivalObjectiveTime - dt);
+      if (this.survivalObjectiveTime === 0) this.rotateSurvivalObjective();
+    }
 
     if (this.phase === 'playing' && this.map.mode !== 'survival') {
       this.blackout = Math.max(0, this.blackout - dt);
@@ -858,6 +925,7 @@ export class Game {
           enemy.alive = false;
           p.survivalInventory.wood += 2;
           p.survivalInventory.hide++;
+          this.progressSurvivalObjective('hunt');
           p.prompt = 'Bandit defeated · +2 wood, +1 hide';
           this.shout(enemy, 'defeated');
         } else {
@@ -922,6 +990,7 @@ export class Game {
       const bonus = p.char === 'forager' && p.abilityLeft > 0 ? 1 : 0;
       p.survivalInventory[resource.kind] += resource.amount + (resource.kind === 'wood' && p.hatchet ? 1 : 0) + bonus;
       if (bonus) p.abilityLeft = 0;
+      this.progressSurvivalObjective('gather', resource.amount);
       p.prompt = `Collected ${resource.amount} ${resource.kind}`;
       return;
     }
@@ -936,6 +1005,7 @@ export class Game {
           animal.alive = false;
           p.survivalInventory.meat += p.spear ? 2 : 1;
           p.survivalInventory.hide++;
+          this.progressSurvivalObjective('hunt');
           p.huntProgress = 0;
           p.prompt = `${animal.kind} hunted · meat and hide collected`;
         }
@@ -1029,7 +1099,8 @@ export class Game {
 
   reward(p: Player) {
     const won = (p.role === 'hunter') === (this.winner === 'hunters');
-    return 20 + (won ? 50 : 0) + p.rescued * 15 + p.repaired * 15 + p.caught * 15 + (p.status === 'escaped' ? 30 : 0);
+    return 20 + (won ? 50 : 0) + p.rescued * 15 + p.repaired * 15 + p.caught * 15 + (p.status === 'escaped' ? 30 : 0)
+      + (this.map.mode === 'survival' ? this.survivalObjectiveCompletions * SURVIVAL_OBJECTIVE_XP : 0);
   }
 
   /** What one player is allowed to see. Hunters never receive hidden survivors. */
@@ -1065,9 +1136,18 @@ export class Game {
     const workDone = Math.min(this.keyCount, CFG.keysNeeded) + this.gens.reduce((a, b) => a + Math.min(1, b), 0) + Math.min(1, this.fuse) + Math.min(1, this.totem) + (this.evidence ? 1 : 0);
     const workTotal = CFG.keysNeeded + (this.gens.length || 3) + 3;
     const workPct = Math.min(100, Math.round((workDone / workTotal) * 100));
+    const survivalObjective = this.map.mode === 'survival'
+      ? {
+          ...this.currentSurvivalObjective(),
+          progress: this.survivalObjectiveProgress,
+          seconds: Math.ceil(this.survivalObjectiveTime),
+          completions: this.survivalObjectiveCompletions,
+          rewardXp: SURVIVAL_OBJECTIVE_XP,
+        }
+      : null;
     return {
       danger: Math.round(danger * 10) / 10, blackout: this.blackout > 0, frenzy: this.frenzy, bellRing: this.bellRing > 0,
-      event: this.event, eventTime: Math.ceil(this.eventTime),
+      event: this.event, eventTime: Math.ceil(this.eventTime), survivalDuration: this.survivalDuration, survivalObjective,
       map: this.map.id, mode: this.map.mode ?? 'ghost', phase: this.phase, time: Math.ceil(this.time), winner: this.winner, keyCount: this.keyCount, gens: this.gens,
       fuse: this.fuse, totem: this.totem, evidence: this.evidence, open: this.doorOpen, workPct,
       me: {

@@ -4,7 +4,7 @@ import { MAPS, exitDoor, Box, MapDef, worldTreesNear, WORLD_CHUNK_SIZE } from '.
 import { LINES_BY_LANG, LineId, Lang, CHARS, SURVIVAL_CHARS } from '../../shared/chars';
 import { buildCharacter, animate, Rig } from './characters';
 import { step, CFG } from '../../shared/rules';
-import { generateVoxelChunk, voxelFloorAt, VOXEL_BLOCKS, VOXEL_CHUNK_SIZE } from '../../shared/voxel';
+import { generateVoxelChunk, voxelDaylight, voxelFloorAt, VOXEL_BLOCKS, VOXEL_CHUNK_SIZE } from '../../shared/voxel';
 import type { VoxelBlock, VoxelCell } from '../../shared/voxel';
 import type { View } from '../../server/game';
 import type { Quality } from './settings';
@@ -1176,7 +1176,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     const far = v.blackout ? 7 : worldFar;
     fog.far = THREE.MathUtils.lerp(fog.far, far, dt * (v.blackout ? 8 : 2));
     if (voxelMode && v.voxel) {
-      const daylight = 0.5 + 0.5 * Math.sin(v.voxel.time * Math.PI * 2 - Math.PI / 2);
+      const daylight = voxelDaylight(v.voxel.time);
       hemi.intensity = 0.18 + daylight * 1.15;
       const daySky = new THREE.Color(0x87b8d5);
       const nightSky = new THREE.Color(0x101b31);

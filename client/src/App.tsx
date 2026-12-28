@@ -4,6 +4,7 @@ import type { View } from '../../server/game';
 import { CHARS, HUNTERS, SURVIVAL_CHARS, LANGS, Lang, charIntro } from '../../shared/chars';
 import { MAPS, MAP_IDS } from '../../shared/map';
 import type { GameMode } from '../../shared/map';
+import { SURVIVAL_TIME_OPTIONS } from '../../shared/rules';
 import { COSMETICS, DEFAULT_LOADOUT } from '../../shared/cosmetics';
 import type { CosmeticItem, CosmeticSlot } from '../../shared/cosmetics';
 import Preview from './Preview';
@@ -761,6 +762,21 @@ export default function App() {
           <p className="sub">{mapCategory === 'ghost'
             ? 'Hide from the hunter, complete objectives and escape.'
             : 'Choose classic Wildwood, Minecraft Survival, or explore Kathmandu with neighborhoods, markets and community events.'}</p>
+          {mapCategory === 'survival' && (
+            <div className="survival-duration-control">
+              <label>Survival match length
+                {isHost ? (
+                  <select aria-label="Survival match length" value={view.survivalDuration}
+                    onChange={e => room.send('survivalDuration', Number(e.target.value))}>
+                    {SURVIVAL_TIME_OPTIONS.map(seconds => (
+                      <option key={seconds} value={seconds}>{seconds / 60} minutes</option>
+                    ))}
+                  </select>
+                ) : <strong>{view.survivalDuration / 60} minutes · chosen by the host</strong>}
+              </label>
+              <small>Default: 30 minutes. Applies to every Survival map in this room.</small>
+            </div>
+          )}
           <div className="maps">
             {MAP_IDS.filter(id => (MAPS[id].mode ?? 'ghost') === mapCategory).map(id => (
               <button key={id} className={mine.vote === id ? 'on' : ''} onClick={() => room.send('vote', id)}>

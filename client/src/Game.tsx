@@ -3,7 +3,7 @@ import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
 import { CHARS, HUNTERS, SURVIVAL_CHARS, LINES_BY_LANG, THREAT_BARKS_BY_LANG, CHAT, TIPS, LineId, ThreatBark, charRoleTask, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
 import { MAPS, exitDoor, worldTreesNear } from '../../shared/map';
-import { VOXEL_BLOCKS } from '../../shared/voxel';
+import { VOXEL_BLOCKS, voxelDaylight } from '../../shared/voxel';
 import MapArt from './MapArt';
 import { speak } from './voice';
 import { createScene, Controls } from './scene';
@@ -54,7 +54,9 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const [voiceMode, setVoiceMode] = useState(set.current.voice);
   const [showMap, setShowMap] = useState(false);
   const [survivalHudOpen, setSurvivalHudOpen] = useState(false);
+  const [voxelHudOpen, setVoxelHudOpen] = useState(false);
   const [campTab, setCampTab] = useState<'craft' | 'build'>('craft');
+  const lastObjectiveCompletions = useRef(0);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
   useEffect(() => {
     if (view.phase === 'prep') lastSpokenMilestone.current = 0;
@@ -96,6 +98,17 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     });
     return () => { off(); clearTimeout(timer); };
   }, [room]);
+  useEffect(() => {
+    const completed = view.survivalObjective?.completions ?? 0;
+    if (completed <= lastObjectiveCompletions.current) {
+      lastObjectiveCompletions.current = completed;
+      return;
+    }
+    lastObjectiveCompletions.current = completed;
+    setToast(`Survival objective complete! +${view.survivalObjective?.rewardXp ?? 5} team XP.`);
+    const timer = window.setTimeout(() => setToast(''), 3500);
+    return () => clearTimeout(timer);
+  }, [view.survivalObjective?.completions]);
   useEffect(() => {
     const gensDone = view.gens.filter(x => x >= 1).length;
     const fuseDone = view.fuse >= 1;
@@ -206,7 +219,10 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     scene.current = createScene(canvas.current!, ctl.current, () => viewRef.current,
       i => room.send('input', i), () => set.current.quality,
       () => setSettings({ ...set.current, quality: 'balanced' }), () => watchRef.current);
-    const block = (e: Event) => e.preventDefault();
+    const block = (e: Event) => {
+      if (e.type === 'touchmove' && e.target instanceof Element && e.target.closest('.survival-mobile-hud.open')) return;
+      e.preventDefault();
+    };
     const el = root.current!;
     for (const t of ['touchmove', 'gesturestart', 'contextmenu', 'dblclick', 'selectstart']) el.addEventListener(t, block, { passive: false });
 
@@ -502,6 +518,14 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           {survival
             ? <div className="survival-bars"><span>Health {me.health}%</span><div className="work-bar"><i style={{ width: `${me.health}%` }} /></div><span>Hunger {me.hunger}%</span><div className="work-bar"><i style={{ width: `${me.hunger}%` }} /></div></div>
             : <div className="work-bar"><i style={{ width: `${view.workPct}%` }} /></div>}
+          {view.survivalObjective && (
+            <div className="survival-objective">
+              <div><strong>Survival Objective</strong><span>{view.survivalObjective.progress}/{view.survivalObjective.target}</span></div>
+              <b>{view.survivalObjective.label}</b>
+              <div className="work-bar"><i style={{ width: `${view.survivalObjective.progress / view.survivalObjective.target * 100}%` }} /></div>
+              <small>Changes in {view.survivalObjective.seconds}s · +{view.survivalObjective.rewardXp} XP per player when completed</small>
+            </div>
+          )}
           {compass && <span className="m-compass">{compass}</span>}
           {!survival && me.item && <span className="m-item">{me.item === 'stick' ? '🪵 Stick Ready (Blocks 1 hit)' : '🛡️ Shield Ready (Blocks 1 hit)'}</span>}
           {survival && (voxelMode
@@ -743,10 +767,16 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       )}
 
       {voxelState && !spectator && (
+        <>
+        <button className="voxel-panel-toggle" aria-expanded={voxelHudOpen} onClick={() => setVoxelHudOpen(open => !open)}>
+          {voxelHudOpen ? 'Hide Blocks' : 'Blocks & Tools'}
+        </button>
+        {voxelHudOpen && (
         <section className="voxel-panel" aria-label="Voxel inventory and block selection">
           <div className="voxel-world-info">
             <strong>MINECRAFT SURVIVAL</strong>
-            <span>Seed {voxelState.seed} · {Math.sin(voxelState.time * Math.PI * 2 - Math.PI / 2) > 0 ? 'Day' : 'Night'}</span>
+            <span>Seed {voxelState.seed} · {voxelDaylight(voxelState.time) >= 0.5 ? 'Day' : 'Night'}</span>
+            <button className="voxel-panel-close" aria-label="Close block inventory" onClick={() => setVoxelHudOpen(false)}>×</button>
           </div>
           <div className="voxel-hotbar" role="group" aria-label="Select a block to place">
             {VOXEL_BLOCKS.map((kind, index) => (
@@ -763,6 +793,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             {[voxelState.tools.pickaxe ? 'Pickaxe' : '', voxelState.tools.axe ? 'Axe' : '', voxelState.tools.shovel ? 'Shovel' : ''].filter(Boolean).join(' · ') || 'Craft tools at the table'}
           </small>
         </section>
+        )}
+        </>
       )}
 
       {!spectator && showTouch && <>

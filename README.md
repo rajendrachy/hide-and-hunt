@@ -26,10 +26,11 @@ The Render blueprint creates only the web service. Add a persistent PostgreSQL d
 - Desktop: WASD, click view (or drag / arrows) to look, Shift sprint, Space jump, E use, Q ability, T trap.
 
 ## Minecraft Survival
-Choose **Minecraft Survival** in map voting to start a separate, cooperative voxel-survival mode; the original Wildwood Survival map is unchanged. Each match gets a seeded, expanding grassland and forest, with a day/night cycle, health and hunger, berry foraging, block mining and placing, and a block hotbar. Hunger drains slowly over one in-game day (three meals); gather berries to refill it. Gather wood and stone by mining, then use the crafting table to make a pickaxe, axe, or shovel.
+Choose **Minecraft Survival** in map voting to start a separate, cooperative voxel-survival mode; the original Wildwood Survival map is unchanged. Each match gets a seeded, expanding grassland and forest, starts at daylight, and includes health and hunger, berry foraging, block mining and placing, and a block hotbar. Hunger drains slowly over one in-game day (three meals); gather berries to refill it. Gather wood and stone by mining, then use the crafting table to make a pickaxe, axe, or shovel. Tap **Blocks & Tools** to open or hide the inventory panel.
 
 - Desktop: left-click a block to mine, right-click to place the selected block, and press 1–5 to select a block. Press E at the workbench or on berries.
 - Mobile: use the Mine and Place buttons, tap a block slot to select it, and use the on-screen Interact button at the workbench or berries.
+- All Survival maps default to a 30-minute match. The room host can choose 15, 30, 45, or 60 minutes in the lobby. Rotating co-op objectives award each player 5 bonus XP when completed.
 
 This is the first playable milestone. Caves, weather, villages, creatures, additional game modes, and advanced crafting or machinery are not included yet.
 

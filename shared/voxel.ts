@@ -3,6 +3,11 @@ export const VOXEL_BLOCKS = ['grass', 'dirt', 'stone', 'wood', 'leaves'] as cons
 export type VoxelBlock = typeof VOXEL_BLOCKS[number];
 export type VoxelCell = [x: number, y: number, z: number, kind: VoxelBlock];
 export type VoxelEdit = [x: number, y: number, z: number, kind: VoxelBlock | 'air'];
+
+export function voxelDaylight(time: number) {
+  return 0.5 + 0.5 * Math.cos(time * Math.PI * 2);
+}
+
 type ChunkData = { cells: VoxelCell[]; blocks: Map<string, VoxelBlock> };
 const chunkCache = new Map<string, ChunkData>();
 const cellKey = (x: number, y: number, z: number) => `${x}:${y}:${z}`;

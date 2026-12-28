@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { Game, Player, clearLine } from '../server/game';
 import { MAPS, MAP_IDS, survivorSpawns, hunterSpawns, BOUNDS, Pt } from '../shared/map';
 import { step } from '../shared/rules';
-import { generateVoxelChunk, naturalVoxelBlockAt, voxelFloorAt, voxelHeightAt } from '../shared/voxel';
+import { generateVoxelChunk, naturalVoxelBlockAt, voxelDaylight, voxelFloorAt, voxelHeightAt } from '../shared/voxel';
 const { generators, hideSpots } = MAPS.mansion;
-import { CFG } from '../shared/rules';
+import { CFG, SURVIVAL_TIME_OPTIONS } from '../shared/rules';
 
 const run = (g: Game, s: number) => { for (let i = 0; i < s * 30; i++) g.tick(1 / 30); };
 const put = (p: Player, at: { x: number; z: number; y?: number }) => Object.assign(p, { x: at.x, z: at.z, y: at.y ?? 0, vy: 0 });
@@ -313,8 +313,20 @@ console.log('maps: passed');
   assert.equal(player.health, afterBuilding, 'built flood-safe shelter protects its nearby area');
   console.log('Kathmandu Survival: passed');
 }
+for (const mapId of ['wildwood', 'kathmandu'] as const) {
+  const game = new Game();
+  const player = game.add(`timer-${mapId}`, 'Timer Test', 'runner');
+  game.vote(player.id, mapId);
+  assert.equal(game.setSurvivalDuration(15 * 60), true);
+  assert.ok(game.start(() => 0.25));
+  run(game, CFG.survivalPrep + 0.2);
+  assert.equal(game.phase, 'playing', `${mapId} starts its Survival match after prep`);
+  assert.ok(Math.abs(game.time - (15 * 60 - 0.2)) < 0.1, `${mapId} uses the selected Survival duration`);
+}
 // The block-survival map stays separate from standard Wildwood and validates edits on the server.
 {
+  assert.equal(voxelDaylight(0), 1, 'voxel worlds start in daylight');
+  assert.equal(voxelDaylight(0.5), 0, 'voxel worlds reach night halfway through the day cycle');
   const seed = 0x40000000;
   const terrain = generateVoxelChunk(3, -2, seed);
   assert.deepEqual(generateVoxelChunk(3, -2, seed), terrain, 'a seed generates stable chunk contents');
@@ -328,6 +340,10 @@ console.log('maps: passed');
   const g = new Game();
   const player = g.add('voxel-solo', 'Voxel Solo', 'runner');
   g.vote(player.id, 'wildwood_voxel');
+  assert.equal(g.survivalDuration, 30 * 60, 'survival matches default to 30 minutes');
+  assert.equal(g.setSurvivalDuration(45 * 60), true, 'the host can select a supported match duration in the lobby');
+  assert.equal(g.setSurvivalDuration(13 * 60), false, 'unsupported survival durations are rejected');
+  assert.deepEqual(SURVIVAL_TIME_OPTIONS, [15, 30, 45, 60].map(minutes => minutes * 60));
   assert.ok(g.start(() => 0.25));
   assert.equal(g.map.id, 'wildwood_voxel');
   assert.equal(g.map.voxelSandbox, true);
@@ -341,8 +357,18 @@ console.log('maps: passed');
   assert.ok(Math.abs(player.hunger - (20 + 100 / 3)) < 0.001, 'one meal restores one third of the hunger bar');
   player.hunger = 100;
   g.tick(200);
+  assert.equal(g.time, 45 * 60, 'the selected duration starts after survival preparation');
   assert.ok(Math.abs(player.hunger - (100 - 100 / 3)) < 0.001,
     'hunger drops by one meal per eight in-game hours, or three meals per day');
+  assert.equal(g.view(player.id).survivalObjective?.id, 'gather', 'voxel survival starts with a gathering objective');
+
+  const berry = g.survivalResources.find(resource => resource.kind === 'berries' && !resource.taken);
+  assert.ok(berry, 'voxel survival has berries for its starting objective');
+  put(player, { x: berry.x, z: berry.z, y: voxelFloorAt(seed, berry.x, berry.z) });
+  berry.amount = 6;
+  press(g, player);
+  assert.equal(g.view(player.id).survivalObjective?.id, 'mine', 'completing an objective rotates to the next task');
+  assert.equal(g.view(player.id).survivalObjective?.completions, 1, 'gathering completes and records the shared objective');
 
   let target: { x: number; y: number; z: number } | undefined;
   for (let x = -6; x <= 6 && !target; x++) for (let z = 2; z <= 18; z++) {
@@ -361,6 +387,7 @@ console.log('maps: passed');
   const mined = g.voxelAction(player.id, 'mine', target);
   assert.equal(mined.ok, true, 'a reachable block can be mined');
   assert.equal(player.voxelInventory.grass, 1, 'mining adds the block to inventory');
+  assert.equal(g.view(player.id).survivalObjective?.progress, 1, 'mining advances the next co-op objective');
   assert.equal(g.voxelAction(player.id, 'mine', target).ok, false, 'an already-mined block cannot be mined twice');
   assert.equal(g.selectVoxelBlock(player.id, 'grass'), true, 'an available block can be selected');
   assert.equal(g.voxelAction(player.id, 'place', {
@@ -376,6 +403,8 @@ console.log('maps: passed');
   assert.equal(g.craft(player.id, 'pickaxe').ok, true, 'a pickaxe can be crafted at the workbench');
   assert.equal(player.voxelTools.pickaxe, true);
   assert.equal(player.voxelInventory.wood, 0);
+  g.phase = 'results'; g.winner = 'survivors';
+  assert.equal(g.view(player.id).me.reward, 75, 'completed objectives add bonus XP to survival results');
   assert.equal(g.voxelAction(player.id, 'mine', { x: 0.5, y: 1, z: 1 }).ok, false, 'fractional block coordinates are rejected');
   assert.equal(MAPS.wildwood.voxelSandbox, false, 'the original Wildwood mode is unchanged');
   assert.deepEqual(MAPS.wildwood.workshop.station, { x: 0, z: 9 }, 'the original Wildwood crafting station stays in place');
