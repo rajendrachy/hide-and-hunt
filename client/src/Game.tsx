@@ -417,7 +417,16 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       <div className="centre">
         {toast && <p className="toast">{toast}</p>}
         {me.advice && <p className="advice-alert">⚠ Hunter near! {adviceArrow}{me.advice}</p>}
-        {view.phase === 'prep' && <p className="banner">{hunter ? 'Wait 1 min for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>}
+        {view.phase === 'prep' && (
+          <>
+            <div className="prep-countdown" role="timer" aria-label={`Preparation ends in ${view.time} seconds`}>
+              <span>PREPARATION ENDS IN</span>
+              <strong>{view.time}</strong>
+              <span>SECONDS</span>
+            </div>
+            <p className="banner">{hunter ? 'Wait for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>
+          </>
+        )}
         {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}
         {me.rooted && <p className="banner alert">Caught in a bear trap!</p>}
         {me.ability && <span className="badge">{ability} active · {me.abilityLeft}s</span>}
