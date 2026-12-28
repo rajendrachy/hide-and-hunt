@@ -43,7 +43,9 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const lastPrompt = useRef({ text: '', at: 0 });
   const hideDanger = useRef({ wasNear: false, notified: false });
   const [loading, setLoading] = useState(view.phase === 'prep' && view.time > 55);
-  const [tip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
+  const [tip, setTip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
+  const [voiceMode, setVoiceMode] = useState(set.current.voice);
+  const [showMap, setShowMap] = useState(false);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
   useEffect(() => {
     if (view.phase === 'prep') lastSpokenMilestone.current = 0;
@@ -181,6 +183,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         if (e.code === 'KeyT') tap.current.setTrap();
         if (e.code === 'KeyF') tap.current.popFlare();
         if (e.code === 'KeyK') tap.current.doKill();
+        if (e.code === 'KeyM') setShowMap(!showMap);
+        if (e.code === 'KeyM') setShowMap(!showMap);
       }
     };
     const lockChange = () => setLocked(document.pointerLockElement === canvas.current);
@@ -345,12 +349,20 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             <span>{view.players.filter(p => p.role === 'survivor' && !['out', 'escaped'].includes(p.status)).length} alive</span>
           )}
           {desktop && !locked && !editing && <><span className="sep" /><span className="look-tip">Click view to aim</span></>}
+          <div className="compass-bar">
+            <span className="compass-arrow">{compass || '—'}</span>
+            <span className="compass-target">${targetPt?.label || ''}</span>
+            <span className="compass-distance">(${d}m)</span>
+            <span className="compass-floor">F${1 + Math.round(me.y / 3.4)}</span>
+            {view.phase === 'prep' && <span className="compass-prep">PREP: ${view.time}s</span>}
+          </div>
         </div>
         <div className="hud-right">
           <button className={`small mic-btn ${micOn ? 'on' : ''}`} onClick={e => { e.currentTarget.blur(); toggleMic(); }}>
             {micOn ? '🎙️ Mic' : '🔇 Mic'}
           </button>
           <button className="small menu-btn" onClick={openPause}>Menu</button>
+          <button className="small map-btn" onClick={() => setShowMap(!showMap)}>Map</button>
           <button className="small exit-btn" onClick={exitGame}>Exit</button>
         </div>
       </header>
