@@ -6,6 +6,12 @@ export const CHARS: Char[] = [
   { id: 'medic', name: 'Sana', role: 'Medic', color: 0x7ddf8a, ability: 'Fast Rescue', info: 'Double rescue speed for 10s', bio: 'Night nurse. Never leaves a friend.', pitch: 1.1, rate: 0.95, female: true, look: { skin: 0xe0b594, hair: 0x5a2d18, top: 0xd8e2dc, pants: 0x2f6b4f, accent: 0xd63b3b } },
   { id: 'ghost', name: 'Kiran', role: 'Ghost', color: 0xc9b6ff, ability: 'Silent Walk', info: 'Make no noise for 8s', bio: 'Quiet student who sees too much.', pitch: 1.0, rate: 0.85, look: { skin: 0xd3a27e, hair: 0x6e6a86, top: 0x4b3f73, pants: 0x1f1b2e, accent: 0xc9b6ff } },
 ];
+export const SURVIVAL_CHARS: Char[] = [
+  { id: 'forager', name: 'Nima', role: 'Forager', color: 0x9cae55, ability: 'Bountiful Harvest', info: 'Your next resource pickup gives one extra unit', bio: 'Knows which plants and trails can keep a camp alive.', pitch: 1.15, rate: 1.02, female: true, look: { skin: 0xc98e6b, hair: 0x38251a, top: 0x627d42, pants: 0x343d2c, accent: 0xd7b76d } },
+  { id: 'tracker', name: 'Ravi', role: 'Tracker', color: 0x72a0b7, ability: 'Quick Hunt', info: 'Hunt wildlife twice as fast for 10s', bio: 'Reads broken branches and fresh tracks through the woods.', pitch: 0.98, rate: 0.96, look: { skin: 0xa86f4c, hair: 0x171312, top: 0x46647d, pants: 0x29323e, accent: 0xc58b57 } },
+  { id: 'builder', name: 'Toma', role: 'Builder', color: 0xe3aa55, ability: 'Efficient Build', info: 'Your next structure costs 2 fewer wood', bio: 'Turns salvaged timber into sturdy shelter and useful tools.', pitch: 0.92, rate: 0.94, look: { skin: 0xe0b594, hair: 0x322316, top: 0x8e673a, pants: 0x3a3025, accent: 0xe9ba56 } },
+  { id: 'field_medic', name: 'Lira', role: 'Field Medic', color: 0x69c4a4, ability: 'Camp Care', info: 'Heal yourself and nearby teammates by 30 HP', bio: 'Keeps the group moving with calm hands and a packed medkit.', pitch: 1.12, rate: 0.98, female: true, look: { skin: 0xe0b594, hair: 0x4b2920, top: 0x38766d, pants: 0x2f4d47, accent: 0xf0d08a } },
+];
 export type Hunter = { id: string; name: string; ability: string; info: string; bio: string; pitch: number; rate: number; coat: number; face: number; eyes: number };
 export const HUNTERS: Hunter[] = [
   { id: 'warden', name: 'The Warden', ability: 'Find Players', info: 'Show active players for 3s', bio: 'A jailer in a cracked iron mask.', pitch: 0.3, rate: 0.8, coat: 0x34343c, face: 0x8c8f96, eyes: 0xff2030 },
@@ -65,7 +71,7 @@ export const LINES_BY_LANG: Record<Lang, Record<LineId, string>> = {
   },
 };
 export const charIntro = (role: 'survivor' | 'hunter', id: string, lang: Lang): string => {
-  const c = CHARS.find(x => x.id === id);
+  const c = [...CHARS, ...SURVIVAL_CHARS].find(x => x.id === id);
   const h = HUNTERS.find(x => x.id === id);
   if (role === 'hunter' && h) {
     if (lang === 'hi') {
@@ -85,6 +91,10 @@ export const charIntro = (role: 'survivor' | 'hunter', id: string, lang: Lang): 
         mechanic: 'मैं देव हूँ। मैं कुछ भी ठीक कर सकता हूँ।',
         medic: 'मैं सना हूँ। मैं किसी दोस्त को अकेला नहीं छोड़ती।',
         ghost: 'मैं किरण हूँ। मैं बिना आवाज़ के चलता हूँ।',
+        forager: 'मैं नीमा हूँ। मुझे जंगल के खाने योग्य पौधे पता हैं।',
+        tracker: 'मैं रवि हूँ। मैं जानवरों के निशान पढ़ता हूँ।',
+        builder: 'मैं तोमा हूँ। मैं मजबूत आश्रय बनाता हूँ।',
+        field_medic: 'मैं लीरा हूँ। मैं घायल साथियों का उपचार करती हूँ।',
       };
       return bios[c.id] ?? `मैं ${c.name} हूँ।`;
     }
@@ -94,6 +104,10 @@ export const charIntro = (role: 'survivor' | 'hunter', id: string, lang: Lang): 
         mechanic: 'म देव हुँ। म जे पनि मर्मत गर्न सक्छु।',
         medic: 'म सना हुँ। म साथीलाई कहिल्यै एक्लै छोड्दिनँ।',
         ghost: 'म किरण हुँ। म आवाज नगरी हिँड्छु।',
+        forager: 'म नीमा हुँ। मलाई जङ्गलका खान मिल्ने बिरुवाहरू थाहा छ।',
+        tracker: 'म रवि हुँ। म जनावरका पाइला पढ्छु।',
+        builder: 'म तोमा हुँ। म बलियो आश्रय बनाउँछु।',
+        field_medic: 'म लिरा हुँ। म घाइते साथीहरूको उपचार गर्छु।',
       };
       return bios[c.id] ?? `म ${c.name} हुँ।`;
     }

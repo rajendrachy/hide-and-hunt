@@ -1,6 +1,6 @@
 /** Articulated 3D characters and hunters built from procedural geometry with 2-joint limb animation. */
 import * as THREE from 'three';
-import { CHARS, HUNTERS } from '../../shared/chars';
+import { CHARS, HUNTERS, SURVIVAL_CHARS } from '../../shared/chars';
 import { COSMETICS } from '../../shared/cosmetics';
 
 const geos = new Map<string, THREE.BufferGeometry>();
@@ -57,7 +57,7 @@ export function buildCharacter(role: 'survivor' | 'hunter', id: string, outfitId
   root.add(body);
 
   const h = role === 'hunter' ? HUNTERS.find(x => x.id === id) ?? HUNTERS[0] : null;
-  const c = CHARS.find(x => x.id === id) ?? CHARS[0];
+  const c = [...CHARS, ...SURVIVAL_CHARS].find(x => x.id === id) ?? CHARS[0];
   const baseLook = h ? { skin: h.face, hair: h.coat, top: h.coat, pants: 0x15141c, accent: 0x7a121d } : c.look;
   const outfit = COSMETICS.find(item => item.id === outfitId && item.slot === 'outfit');
   const l = outfit?.colors ? { ...baseLook, ...outfit.colors } : baseLook;
@@ -128,6 +128,20 @@ export function buildCharacter(role: 'survivor' | 'hunter', id: string, outfitId
       // Layered scarf & draped cloak back
       part(torso, cyl(0.15, 0.17, 0.14), cloth(0x2a2244, 0.85), 0, 0.48, -0.01, 1.15, 1, 1.1);
       part(torso, cone(0.25, 0.52, 8), cloth(l.top, 0.88), 0, 0.2, 0.1, 1.1, 1, 0.6);
+    } else if (c.id === 'forager') {
+      part(torso, box(0.22, 0.3, 0.13), cloth(0x59462b, 0.9), 0, 0.23, 0.18);
+      part(torso, box(0.14, 0.12, 0.03), glow(l.accent, 0.5), 0.12, 0.32, -0.17);
+    } else if (c.id === 'tracker') {
+      part(torso, cyl(0.15, 0.15, 0.16, 8), cloth(0x374852, 0.9), 0, 0.48, 0.02, 1.25, 1, 1.15);
+      part(torso, box(0.24, 0.28, 0.12), cloth(0x2a3540, 0.85), 0, 0.24, 0.18);
+    } else if (c.id === 'builder') {
+      part(torso, box(0.27, 0.12, 0.035), metal(0x4d3924, 0.7, 0.35), 0, 0.07, -0.17);
+      part(torso, box(0.11, 0.14, 0.05), metal(0x697477, 0.55), -0.11, 0.12, -0.2);
+      part(torso, box(0.11, 0.14, 0.05), metal(0x967243, 0.6), 0.11, 0.12, -0.2);
+    } else if (c.id === 'field_medic') {
+      part(torso, box(0.045, 0.14, 0.025), glow(0xe9f1e7, 0.8), 0, 0.29, -0.18);
+      part(torso, box(0.14, 0.045, 0.025), glow(0xe9f1e7, 0.8), 0, 0.29, -0.18);
+      part(torso, box(0.23, 0.25, 0.13), cloth(0x344c48, 0.8), 0, 0.24, 0.17);
     }
   }
 
@@ -223,6 +237,18 @@ export function buildCharacter(role: 'survivor' | 'hunter', id: string, outfitId
       // Deep hood + face mask wrap
       part(head, cone(0.25, 0.38, 10), cloth(l.top, 0.88), 0, 0.13, 0.04, 0.95, 1, 1.05);
       part(head, cyl(0.17, 0.18, 0.12, 10), cloth(0x201a36, 0.9), 0, -0.06, -0.02);
+    } else if (c.id === 'forager') {
+      part(head, cone(0.04, 0.24, 6), glow(0xa6c45b, 0.6), -0.12, 0.2, 0.02).rotation.z = 0.55;
+    } else if (c.id === 'tracker') {
+      part(head, cyl(0.2, 0.22, 0.07, 10), cloth(0x394b59, 0.9), 0, 0.13, 0.01);
+      part(head, box(0.28, 0.035, 0.1), cloth(l.accent, 0.75), 0, -0.1, -0.17);
+    } else if (c.id === 'builder') {
+      part(head, cyl(0.21, 0.24, 0.1, 10), cloth(0xd19a3e, 0.65), 0, 0.17, 0.02);
+      part(head, box(0.28, 0.035, 0.12), cloth(0xe4ae4f, 0.65), 0, 0.11, -0.12);
+    } else if (c.id === 'field_medic') {
+      part(head, cyl(0.2, 0.21, 0.06, 12), cloth(0xe9f1e7, 0.65), 0, 0.15, 0.01);
+      part(head, box(0.03, 0.09, 0.018), glow(l.accent, 0.7), 0, 0.16, -0.205);
+      part(head, box(0.09, 0.03, 0.018), glow(l.accent, 0.7), 0, 0.16, -0.205);
     }
   } else {
     // Hunter heads

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAPS, exitDoor, Box, MapDef } from '../../shared/map';
-import { LINES_BY_LANG, LineId, Lang, CHARS } from '../../shared/chars';
+import { LINES_BY_LANG, LineId, Lang, CHARS, SURVIVAL_CHARS } from '../../shared/chars';
 import { buildCharacter, animate, Rig } from './characters';
 import { step, CFG } from '../../shared/rules';
 import type { View } from '../../server/game';
@@ -513,7 +513,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       if (a && a.key !== key) { removeAvatar(p.id); a = undefined; }
       if (!a) {
         const rig = buildCharacter(p.role, p.role === 'hunter' ? p.hunter : p.char, p.cosmetics.outfit, p.cosmetics.effect);
-        const charRole = p.role === 'hunter' ? 'HUNTER' : `${(CHARS.find(c => c.id === p.char)?.role ?? 'SURVIVOR').toUpperCase()} · SURVIVOR`;
+        const charRole = p.role === 'hunter' ? 'HUNTER' : `${([...CHARS, ...SURVIVAL_CHARS].find(c => c.id === p.char)?.role ?? 'SURVIVOR').toUpperCase()} · SURVIVOR`;
         const tag = add(makeRoleTag(p.name, p.role, charRole));
         add(rig.root); rig.root.position.set(x, y, z); rig.root.rotation.y = yaw;
         avatars.set(p.id, a = { rig, key, to: new THREE.Vector3(), yaw, tag, until: 0 });

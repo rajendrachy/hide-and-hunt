@@ -2,7 +2,7 @@ import { Room, Client, matchMaker } from '@colyseus/core';
 import { Game } from './game';
 import { addResult, getAccountByToken, getAccountByUid, getProfile } from './db';
 import { CFG, CHARS } from '../shared/rules';
-import { CHAT, LineId } from '../shared/chars';
+import { CHAT, LineId, SURVIVAL_CHARS } from '../shared/chars';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const code = () => Array.from({ length: 5 }, () => ALPHABET[Math.random() * ALPHABET.length | 0]).join('');
@@ -28,7 +28,7 @@ export class HideRoom extends Room {
     this.onMessage('craft', (c, recipe) => c.send('craftResult', this.game.craft(c.sessionId, recipe)));
     this.onMessage('build', (c, kind) => c.send('craftResult', this.game.build(c.sessionId, kind)));
     this.onMessage('ready', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby') p.ready = !!v; });
-    this.onMessage('char', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby' && CHARS.some(x => x.id === v)) p.char = v; });
+    this.onMessage('char', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby' && [...CHARS, ...SURVIVAL_CHARS].some(x => x.id === v)) p.char = v; });
     this.onMessage('start', c => {
       const others = this.game.list.filter(p => !p.ai && p.id !== this.host);
       if (c.sessionId === this.host && this.game.canStart() && others.every(p => p.ready)) { this.game.start(); this.lock(); }

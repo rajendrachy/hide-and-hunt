@@ -1,6 +1,6 @@
 /** All match rules. Pure logic, no networking, so it can be tested directly. */
 import { MAPS, MAP_IDS, MapId, MapDef, survivorSpawns, hunterSpawns, Pt, CraftingMaterial, SurvivalResourceKind, WildlifeKind, StructureKind, BuildSite } from '../shared/map';
-import { HUNTERS, LineId } from '../shared/chars';
+import { HUNTERS, LineId, SURVIVAL_CHARS } from '../shared/chars';
 import { CFG, CHARS, step, Input, Move } from '../shared/rules';
 import { DEFAULT_LOADOUT } from '../shared/cosmetics';
 import type { CosmeticLoadout } from '../shared/cosmetics';
@@ -100,7 +100,7 @@ export class Game {
 
   add(id: string, name: unknown, char: unknown) {
     const p: Player = {
-      id, name: String(name || 'Player').slice(0, 14), char: CHARS.some(c => c.id === char) ? String(char) : 'runner',
+      id, name: String(name || 'Player').slice(0, 14), char: [...CHARS, ...SURVIVAL_CHARS].some(c => c.id === char) ? String(char) : 'runner',
       ready: false, connected: true, mic: false, role: 'survivor', status: 'active', x: 0, z: 0, y: 0, vy: 0, yaw: 0,
       cosmetics: { ...DEFAULT_LOADOUT },
       materials: { scrap: 0, cloth: 0 },
@@ -152,8 +152,19 @@ export class Game {
     }
     if (kind === 'jump' && p.vy === 0 && p.rooted <= 0) { p.vy = 5; this.noise(p); }
     if (kind === 'ability' && p.cooldown <= 0) {
-      p.cooldown = 30;
-      p.abilityLeft = p.role === 'hunter' ? 3 : p.char === 'runner' ? 4 : p.char === 'medic' ? 10 : 8;
+      if (this.map.mode === 'survival' && p.role === 'survivor') {
+        p.cooldown = 30;
+        if (p.char === 'forager') p.abilityLeft = 20;
+        else if (p.char === 'tracker') p.abilityLeft = 10;
+        else if (p.char === 'builder') p.abilityLeft = 20;
+        else if (p.char === 'field_medic') {
+          for (const teammate of this.list.filter(player => player.role === 'survivor' && player.status === 'active' && player.health < 100 && this.near(player, p, 6)))
+            teammate.health = Math.min(100, teammate.health + 30);
+        }
+      } else {
+        p.cooldown = 30;
+        p.abilityLeft = p.role === 'hunter' ? 3 : p.char === 'runner' ? 4 : p.char === 'medic' ? 10 : 8;
+      }
     }
     if (kind === 'trap' && p.role === 'hunter' && p.trapCd <= 0) {
       if (this.traps.filter(t => t.owner === id).length >= CFG.maxTraps) this.traps.splice(this.traps.findIndex(t => t.owner === id), 1);
@@ -229,7 +240,9 @@ export class Game {
       shelter: { wood: 6, hide: 1 },
       garden: { wood: 4, stone: 1 },
     };
-    const cost = costs[site.kind];
+    const cost = { ...costs[site.kind] };
+    if (p.char === 'builder' && p.abilityLeft > 0 && cost.wood)
+      cost.wood = Math.max(1, cost.wood - 2);
     for (const [resource, amount] of Object.entries(cost)) {
       if (p.survivalInventory[resource as keyof Player['survivalInventory']] < amount)
         return { ok: false, message: `Not enough materials for the ${site.kind}.` };
@@ -237,6 +250,7 @@ export class Game {
     for (const [resource, amount] of Object.entries(cost))
       p.survivalInventory[resource as keyof Player['survivalInventory']] -= amount;
     site.built = true;
+    if (p.char === 'builder') p.abilityLeft = 0;
     return { ok: true, message: `${site.kind[0].toUpperCase()}${site.kind.slice(1)} built!` };
   }
 
@@ -582,7 +596,9 @@ export class Game {
     const resource = this.survivalResources.find(r => !r.taken && this.near(r, p, 1.8));
     if (resource) {
       resource.taken = true;
-      p.survivalInventory[resource.kind] += resource.amount + (resource.kind === 'wood' && p.hatchet ? 1 : 0);
+      const bonus = p.char === 'forager' && p.abilityLeft > 0 ? 1 : 0;
+      p.survivalInventory[resource.kind] += resource.amount + (resource.kind === 'wood' && p.hatchet ? 1 : 0) + bonus;
+      if (bonus) p.abilityLeft = 0;
       p.prompt = `Collected ${resource.amount} ${resource.kind}`;
       return;
     }
@@ -591,7 +607,8 @@ export class Game {
       p.prompt = `Hold to hunt ${animal.kind}`;
       if (p.input.use && !moving) {
         p.huntProgress += dt;
-        p.progress = Math.min(1, p.huntProgress / (p.spear ? 2.2 : 4.5));
+        const huntTime = (p.spear ? 2.2 : 4.5) * (p.char === 'tracker' && p.abilityLeft > 0 ? 0.5 : 1);
+        p.progress = Math.min(1, p.huntProgress / huntTime);
         if (p.progress >= 1) {
           animal.alive = false;
           p.survivalInventory.meat += p.spear ? 2 : 1;

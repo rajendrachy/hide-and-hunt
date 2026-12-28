@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
-import { CHARS, HUNTERS, LANGS, Lang, charIntro } from '../../shared/chars';
+import { CHARS, HUNTERS, SURVIVAL_CHARS, LANGS, Lang, charIntro } from '../../shared/chars';
 import { MAPS, MAP_IDS } from '../../shared/map';
 import type { GameMode } from '../../shared/map';
 import { COSMETICS, DEFAULT_LOADOUT } from '../../shared/cosmetics';
@@ -28,6 +28,7 @@ export default function App() {
   const viewRef = useRef<View | null>(null);
   const [name, setName] = useState(() => stored('hh-name', ''));
   const [char, setChar] = useState(() => stored('hh-char', 'runner'));
+  const [survivalChar, setSurvivalChar] = useState(() => stored('hh-survival-char', 'forager'));
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -132,6 +133,7 @@ export default function App() {
     activeRoom.current = null;
     rtc.current?.dispose(); rtc.current = null; setMicOn(false);
     remember(null); setRoom(null); setView(null); viewRef.current = null; setLost(false); clearPanels(); setEditing(false); setError(message);
+    setMapCategory('ghost'); setTab('survivor');
   }
   const toggleMic = async () => {
     if (!rtc.current) return;
@@ -146,10 +148,18 @@ export default function App() {
     client.reconnect(token).then(attach).catch(() => remember(null)).finally(() => setBusy(false));
   }, []);
   const lobbyVote = view?.players.find(player => player.id === view.me.id)?.vote;
+  const lobbyMode = lobbyVote ? MAPS[lobbyVote].mode ?? 'ghost' : 'ghost';
+  const lobbyCharacter = lobbyMode === 'survival' ? survivalChar : char;
   useEffect(() => {
     if (!room || view?.phase !== 'lobby' || !lobbyVote) return;
     setMapCategory(MAPS[lobbyVote].mode ?? 'ghost');
   }, [room, view?.phase, lobbyVote]);
+  useEffect(() => {
+    if (room && view?.phase === 'lobby') room.send('char', lobbyCharacter);
+  }, [room, view?.phase, lobbyCharacter]);
+  useEffect(() => {
+    if (mapCategory === 'survival' && tab === 'hunter') setTab('survivor');
+  }, [mapCategory, tab]);
 
   async function submitAuth(e?: React.FormEvent) {
     e?.preventDefault();
@@ -220,8 +230,15 @@ export default function App() {
 
   const say = (text: string, pitch: number, rate: number, lang: Lang = settings.lang) => { if (settings.voice) speak(text, pitch, rate, lang); };
   const pickChar = (id: string) => {
-    setChar(id); keep('hh-char', id); room?.send('char', id);
-    const c = CHARS.find(x => x.id === id)!; say(charIntro('survivor', c.id, settings.lang), c.pitch, c.rate);
+    const roster = mapCategory === 'survival' ? SURVIVAL_CHARS : CHARS;
+    const selected = roster.find(x => x.id === id);
+    if (!selected) return;
+    if (mapCategory === 'survival') {
+      setSurvivalChar(id); keep('hh-survival-char', id);
+    } else {
+      setChar(id); keep('hh-char', id);
+    }
+    say(charIntro('survivor', selected.id, settings.lang), selected.pitch, selected.rate);
   };
   const pickHunter = (id: string) => {
     setHunterId(id); keep('hh-hunter', id); room?.send('hunter', id);
@@ -230,6 +247,9 @@ export default function App() {
   const inMatch = view && (view.phase === 'prep' || view.phase === 'playing');
   const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
   const myChar = CHARS.find(c => c.id === char) ?? CHARS[0];
+  const lobbyPreviewChar = mapCategory === 'survival'
+    ? SURVIVAL_CHARS.find(c => c.id === survivalChar) ?? SURVIVAL_CHARS[0]
+    : myChar;
   const myHunter = HUNTERS.find(h => h.id === hunter) ?? HUNTERS[0];
   const loadout = xp?.cosmetics?.equipped ?? DEFAULT_LOADOUT;
   const previewCosmetic = COSMETICS.find(item => item.id === (shopPreviewId || loadout[shopSlot]));
@@ -237,8 +257,8 @@ export default function App() {
   const charGrid = (
     <div className="chars">
       {tab === 'survivor'
-        ? CHARS.map(c => (
-          <button key={c.id} className={char === c.id ? 'on' : ''} onClick={() => pickChar(c.id)}>
+        ? (mapCategory === 'survival' ? SURVIVAL_CHARS : CHARS).map(c => (
+          <button key={c.id} className={(mapCategory === 'survival' ? survivalChar : char) === c.id ? 'on' : ''} onClick={() => pickChar(c.id)}>
             <div className="char-head"><i style={{ background: hex(c.color) }} /><b>{c.name}</b><span>{c.role}</span></div>
             <small>{c.ability}: {c.info}</small>
           </button>
@@ -254,10 +274,10 @@ export default function App() {
   );
 
   const characters = <>
-    <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? char : hunter, outfit: loadout.outfit, effect: loadout.effect, pose: loadout.pose }]} height={240} />
+    <Preview interactive figures={[{ role: tab, id: tab === 'survivor' ? lobbyPreviewChar.id : hunter, outfit: loadout.outfit, effect: loadout.effect, pose: loadout.pose }]} height={240} />
     <div className="tabs">
       <button className={tab === 'survivor' ? 'on' : ''} onClick={() => setTab('survivor')}>Survivor</button>
-      <button className={tab === 'hunter' ? 'on' : ''} onClick={() => setTab('hunter')}>Hunter</button>
+      {mapCategory === 'ghost' && <button className={tab === 'hunter' ? 'on' : ''} onClick={() => setTab('hunter')}>Hunter</button>}
     </div>
     {charGrid}
   </>;
@@ -285,7 +305,8 @@ export default function App() {
         <select value={settings.lang} onChange={e => {
           const lang = e.target.value as Lang;
           setSettings({ ...settings, lang });
-          const who = tab === 'hunter' ? HUNTERS.find(h => h.id === hunter)! : CHARS.find(c => c.id === char)!;
+          const who = tab === 'hunter' ? HUNTERS.find(h => h.id === hunter)!
+            : (mapCategory === 'survival' ? SURVIVAL_CHARS : CHARS).find(c => c.id === (mapCategory === 'survival' ? survivalChar : char))!;
           if (settings.voice) speak(charIntro(tab, who.id, lang), who.pitch, who.rate, lang);
         }}>
           {LANGS.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}
@@ -558,7 +579,7 @@ export default function App() {
           <h2>Players</h2>
           <ul className="roster">
             {view.players.map(p => {
-              const ch = CHARS.find(c => c.id === p.char)!;
+              const ch = [...CHARS, ...SURVIVAL_CHARS].find(c => c.id === p.char) ?? CHARS[0];
               return (
                 <li key={p.id}>
                   <span className="roster-name"><i style={{ background: hex(ch.color) }} />{p.name} <small>({ch.name})</small>{p.mic && <span title="Mic on"> 🎙️</span>}</span>

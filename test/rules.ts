@@ -148,6 +148,7 @@ console.log('maps: passed');
 {
   const g = new Game();
   const solo = g.add('wildwood-solo', 'Wildwood Solo', 'runner');
+  solo.char = 'forager';
   g.vote(solo.id, 'wildwood');
   assert.ok(g.start());
   assert.equal(g.map.mode, 'survival');
@@ -156,9 +157,11 @@ console.log('maps: passed');
   run(g, CFG.prep + 0.1);
   assert.equal(g.phase, 'playing');
 
+  g.action(solo.id, 'ability');
   const wood = g.map.survival!.resources.find(resource => resource.kind === 'wood')!;
   put(solo, wood); run(g, 0.1);
-  assert.equal(solo.survivalInventory.wood, wood.amount, 'nearby wood is gathered');
+  assert.equal(solo.survivalInventory.wood, wood.amount + 1, 'Forager ability adds one unit to the next pickup');
+  assert.equal(solo.abilityLeft, 0, 'Forager ability is consumed by one resource pickup');
   const stone = g.map.survival!.resources.find(resource => resource.kind === 'stone')!;
   put(solo, stone); run(g, 0.1);
   assert.equal(solo.survivalInventory.stone, stone.amount, 'nearby stone is gathered');
@@ -171,8 +174,10 @@ console.log('maps: passed');
   assert.equal(g.craft(solo.id, 'spear').ok, true, 'hunting spear can be crafted at the camp bench');
   assert.equal(solo.spear, true);
 
+  solo.char = 'tracker'; solo.cooldown = 0;
+  g.action(solo.id, 'ability');
   const deer = g.map.survival!.animals.find(animal => animal.kind === 'deer')!;
-  put(solo, deer); g.setInput(solo.id, { use: true }); run(g, 2.4); g.setInput(solo.id, { use: false });
+  put(solo, deer); g.setInput(solo.id, { use: true }); run(g, 1.2); g.setInput(solo.id, { use: false });
   assert.equal(solo.survivalInventory.meat, 2, 'spear improves the meat yield');
   assert.equal(solo.survivalInventory.hide, 1, 'hunting yields hide for shelter building');
 
@@ -186,8 +191,20 @@ console.log('maps: passed');
 
   const group = new Game();
   const a = group.add('wildwood-a', 'A', 'runner'), b = group.add('wildwood-b', 'B', 'medic');
+  a.char = 'field_medic';
   group.vote(a.id, 'wildwood'); group.vote(b.id, 'wildwood'); group.start();
   assert.ok(group.list.every(player => player.role === 'survivor'), 'group Survival assigns every player the cooperative role');
+  a.health = 60; b.health = 50;
+  group.action(a.id, 'ability');
+  assert.equal(a.health, 90, 'Field Medic heals themself');
+  assert.equal(b.health, 80, 'Field Medic heals a nearby teammate');
+
+  solo.char = 'builder'; solo.cooldown = 0;
+  g.action(solo.id, 'ability');
+  solo.survivalInventory.wood = 2; solo.survivalInventory.stone = 1;
+  put(solo, g.map.survival!.buildSites.find(site => site.kind === 'garden')!);
+  assert.equal(g.build(solo.id, 'garden').ok, true, 'Builder ability discounts wood for the next structure');
+  assert.equal(solo.survivalInventory.wood, 0);
   console.log('survival: passed');
 }
 // workshop materials are shared pickups; crafting is survivor-only, nearby, and consumes ingredients once

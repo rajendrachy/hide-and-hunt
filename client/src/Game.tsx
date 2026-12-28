@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
-import { CHARS, HUNTERS, LINES_BY_LANG, CHAT, TIPS, LineId, charRoleTask, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
+import { CHARS, HUNTERS, SURVIVAL_CHARS, LINES_BY_LANG, CHAT, TIPS, LineId, charRoleTask, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
 import { MAPS, exitDoor } from '../../shared/map';
 import MapArt from './MapArt';
 import { speak } from './voice';
@@ -135,7 +135,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     const off = room.onMessage('say', ({ id, line }: { id: string; line: LineId }) => {
       const p = viewRef.current?.players.find(x => x.id === id);
       if (!p) return;
-      const who = p.role === 'hunter' ? HUNTERS.find(h => h.id === p.hunter)! : CHARS.find(c => c.id === p.char)!;
+      const who = p.role === 'hunter' ? HUNTERS.find(h => h.id === p.hunter)! : [...CHARS, ...SURVIVAL_CHARS].find(c => c.id === p.char)!;
       const lang = set.current.lang;
       const text = LINES_BY_LANG[lang][line];
       setCaption(`${p.role === 'hunter' ? who.name : p.name}: ${text}`);
@@ -272,7 +272,9 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     );
   };
 
-  const ability = hunter ? 'Find Players' : CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.ability ?? 'Power';
+  const activeCharacter = view.players.find(p => p.id === me.id)?.char ?? '';
+  const ability = hunter ? 'Find Players' : (survival ? SURVIVAL_CHARS : CHARS).find(c => c.id === activeCharacter)?.ability ?? 'Power';
+  const builderBoost = survival && activeCharacter === 'builder' && me.ability;
   const clock = `${Math.floor(view.time / 60)}:${String(view.time % 60).padStart(2, '0')}`;
   const aliveWatch = view.players.filter(p => p.pos && p.status !== 'hidden');
   const watched = aliveWatch[watch % (aliveWatch.length || 1)];
@@ -533,17 +535,17 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <section className="workshop-panel blueprint-panel" aria-label="Build structure">
           <strong>{view.me.buildSite === 'campfire' ? 'Campfire' : view.me.buildSite === 'shelter' ? 'Shelter' : 'Garden'} Blueprint</strong>
           {view.me.buildSite === 'campfire' && <>
-            <span>Cost: 3 wood · 2 stone</span>
+            <span>Cost: {builderBoost ? 1 : 3} wood · 2 stone</span>
             <button className="primary" disabled={me.survivalInventory.wood < 3 || me.survivalInventory.stone < 2}
               onClick={() => room.send('build', 'campfire')}>Build Campfire</button>
           </>}
           {view.me.buildSite === 'shelter' && <>
-            <span>Cost: 6 wood · 1 hide</span>
+            <span>Cost: {builderBoost ? 4 : 6} wood · 1 hide</span>
             <button className="primary" disabled={me.survivalInventory.wood < 6 || me.survivalInventory.hide < 1}
               onClick={() => room.send('build', 'shelter')}>Build Shelter</button>
           </>}
           {view.me.buildSite === 'garden' && <>
-            <span>Cost: 4 wood · 1 stone</span>
+            <span>Cost: {builderBoost ? 2 : 4} wood · 1 stone</span>
             <button className="primary" disabled={me.survivalInventory.wood < 4 || me.survivalInventory.stone < 1}
               onClick={() => room.send('build', 'garden')}>Plant Garden</button>
           </>}
