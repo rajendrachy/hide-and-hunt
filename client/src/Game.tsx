@@ -284,8 +284,12 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       if (document.pointerLockElement === canvas.current) {
         if (e.button === 0) viewRef.current?.voxel ? tap.current.mine() : tap.current.doKill();
         if (e.button === 2 && viewRef.current?.voxel) tap.current.place();
-      } else {
+      } else if (!viewRef.current?.voxel) {
         try { canvas.current?.requestPointerLock?.(); } catch { /* fallback to drag */ }
+      } else if (e.button === 0) {
+        tap.current.mine();
+      } else if (e.button === 2) {
+        tap.current.place();
       }
     }
     e.currentTarget.setPointerCapture(e.pointerId);

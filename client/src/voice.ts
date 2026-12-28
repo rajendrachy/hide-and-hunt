@@ -1,6 +1,18 @@
 /** Characters speak with the device's built-in text-to-speech in English, Hindi, or Nepali. */
 import { LANGS, Lang } from '../../shared/chars';
 
+let voiceUnlocked = false;
+
+export function unlockVoice() {
+  const s = window.speechSynthesis;
+  if (!s || voiceUnlocked) return;
+  voiceUnlocked = true;
+  s.resume();
+  const unlock = new SpeechSynthesisUtterance(' ');
+  unlock.volume = 0;
+  s.speak(unlock);
+}
+
 export function speak(text: string, pitch: number, rate: number, lang: Lang = 'en') {
   const s = window.speechSynthesis;
   if (!s || !text) return;
