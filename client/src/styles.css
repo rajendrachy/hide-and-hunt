@@ -344,6 +344,7 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .city-tasks{max-height:30vh;overflow:auto}
 @media(max-width:859px),(pointer:coarse){
   .radar{left:auto;bottom:auto;top:max(102px,calc(env(safe-area-inset-top) + 92px));right:12px;width:124px;height:88px;opacity:.88}
+  .radar.hunter-radar{width:min(180px,calc(100vw - 24px));height:auto;aspect-ratio:69 / 50}
   .voxel-touch-actions{bottom:max(190px,calc(env(safe-area-inset-bottom) + 190px))}
 }
 .stamina.pc{position:static;width:260px;height:7px;border:1px solid var(--line)}

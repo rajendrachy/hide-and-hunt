@@ -34,12 +34,16 @@ function match(n: number) {
   assert.equal(s.status, 'escaped'); assert.equal(g.winner, 'survivors');
   run(g, CFG.results + 1); assert.equal(g.phase, 'lobby');
 }
-// hide, hunter cannot see, search, 6-hit kill system (2 hits = 1 life, 6 hits = dead)
+// Hide from the hunter's 3D view, search, and the 6-hit kill system (2 hits = 1 life, 6 hits = dead)
 {
   const { g, hunters: [h], survivors: [a, b] } = match(3);
   put(h, { x: 0, z: 0 }); put(a, hideSpots[0]); put(b, { x: 10, z: 10 });
   press(g, a); assert.equal(a.status, 'hidden');
-  assert.equal(g.view(h.id).players.find(p => p.id === a.id)!.pos, null, 'hidden survivor not sent to hunter');
+  const hiddenInHunterView = g.view(h.id).players.find(p => p.id === a.id)!;
+  assert.equal(hiddenInHunterView.pos, null, 'hidden survivor remains invisible in the 3D view');
+  assert.ok(hiddenInHunterView.radarPos, 'hidden survivor position is sent to the hunter radar');
+  assert.equal(hiddenInHunterView.name, a.name, 'hunter radar can label the hidden survivor');
+  assert.equal(g.view(b.id).players.find(p => p.id === a.id)!.radarPos, null, 'hunter radar coordinates are not sent to survivors');
   put(h, { x: hideSpots[0].x + 1, z: hideSpots[0].z }); press(g, h);
   assert.equal(a.captures, 1, '1st hit counted');
   assert.equal(g.view(a.id).me.lives, 3, 'still 3 lives after 1 hit');

@@ -720,7 +720,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       )}
 
       {!spectator && (
-        <svg viewBox={radarView} className="radar" aria-label="Tactical Radar">
+        <svg viewBox={radarView} className={`radar${hunter && !survival ? ' hunter-radar' : ''}`} aria-label="Tactical Radar">
           <rect x={radarX} y={radarZ} width="69" height="50" fill="#0d0b16cc" />
           {mapDef.city?.roads.map((road, i) => <rect key={`road-${i}`} x={road.x - road.w / 2} y={road.z - road.d / 2} width={road.w} height={road.d} fill="#515857" />)}
           {mapDef.walls.map((w, i) => <rect key={i} x={w.x - w.w / 2} y={w.z - w.d / 2} width={w.w} height={w.d} fill="#4b4368" />)}
@@ -738,9 +738,16 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           {survival && view.enemies.filter(enemy => enemy.alive).map(enemy => <circle key={enemy.id} cx={enemy.x} cy={enemy.z} r="0.8" fill="#ff4d5a" stroke="#ffe0a6" strokeWidth=".2" />)}
           {survival && view.buildSites.map((site, i) => <rect key={'site' + i} x={site[0] - 0.5} y={site[1] - 0.5} width="1" height="1" fill={site[3] ? '#7ddf8a' : '#52614f'} stroke="#bcefc5" strokeWidth=".15" />)}
           {!hunter && view.materials.map((material, i) => <circle key={'mat' + i} cx={material[0]} cy={material[1]} r="0.35" fill={material[2] === 0 ? '#b9a777' : '#55c6e8'} />)}
-          {view.players.filter(p => p.id !== me.id && p.pos && (hunter ? p.role === 'hunter' : p.role === 'survivor')).map(p => (
-            <circle key={p.id} cx={p.pos![0]} cy={p.pos![1]} r="0.7" fill={p.status === 'captured' ? '#ff4d5a' : '#7ddf8a'} />
-          ))}
+          {view.players.filter(p => p.id !== me.id && (hunter || p.role === 'survivor') && (p.pos || p.radarPos)).map(p => {
+            const pos = p.pos ?? p.radarPos;
+            if (!pos) return null;
+            return (
+              <g key={p.id}>
+                <circle cx={pos[0]} cy={pos[1]} r="0.7" fill={p.status === 'captured' ? '#ff4d5a' : '#7ddf8a'} />
+                {hunter && <text x={pos[0] + 1} y={pos[1] - 1} fill="#fff" stroke="#0d0b16" strokeWidth=".7" paintOrder="stroke" fontSize="3.2" fontWeight="800">{p.name}</text>}
+              </g>
+            );
+          })}
           {hunter && view.noises.map((n, i) => <circle key={'n' + i} cx={n[0]} cy={n[1]} r="0.75" fill="#ff4d5a" opacity="0.85" />)}
           <circle cx={me.x} cy={me.z} r="0.85" fill="#ffffff" stroke="#f0b35a" strokeWidth="0.35" />
         </svg>
