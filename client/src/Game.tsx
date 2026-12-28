@@ -308,6 +308,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     }
   }
   let compass = '';
+  let compassArrow = '';
+  let compassDistance: number | null = null;
   if (targetPt && !spectator && me.status === 'active') {
     const dx = targetPt.x - me.x, dz = targetPt.z - me.z;
     const d = Math.round(Math.hypot(dx, dz));
@@ -316,8 +318,9 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     const right = (dx * Math.cos(yaw) + dz * -Math.sin(yaw)) / (Math.hypot(dx, dz) || 1);
     const ang = Math.atan2(right, fwd);
     const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
-    const arrow = arrows[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8];
-    compass = `${arrow} ${targetPt.label} (${d}m)`;
+    compassArrow = arrows[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8];
+    compassDistance = d;
+    compass = `${compassArrow} ${targetPt.label} (${d}m)`;
   }
   const adviceArrow = me.advice.includes('left') ? '← ' : me.advice.includes('right') ? '→ ' : me.advice.includes('straight') ? '↑ ' : '';
 
@@ -350,11 +353,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           )}
           {desktop && !locked && !editing && <><span className="sep" /><span className="look-tip">Click view to aim</span></>}
           <div className="compass-bar">
-            <span className="compass-arrow">{compass || '—'}</span>
-            <span className="compass-target">${targetPt?.label || ''}</span>
-            <span className="compass-distance">(${d}m)</span>
-            <span className="compass-floor">F${1 + Math.round(me.y / 3.4)}</span>
-            {view.phase === 'prep' && <span className="compass-prep">PREP: ${view.time}s</span>}
+            <span className="compass-arrow">{compassArrow || '—'}</span>
+            <span className="compass-target">{targetPt?.label || ''}</span>
+            <span className="compass-distance">{compassDistance === null ? '' : `(${compassDistance}m)`}</span>
+            <span className="compass-floor">F{1 + Math.round(me.y / 3.4)}</span>
+            {view.phase === 'prep' && <span className="compass-prep">PREP: {view.time}s</span>}
           </div>
         </div>
         <div className="hud-right">
