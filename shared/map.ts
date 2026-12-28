@@ -344,9 +344,9 @@ const makeWildwood = (id: 'wildwood' | 'wildwood_voxel'): MapDef => {
   return {
     ...ghostMaps.forest,
     id,
-    name: voxelSandbox ? 'Wildwood · Block Survival' : 'Wildwood Survival',
+    name: voxelSandbox ? 'Minecraft Survival' : 'Wildwood Survival',
     info: voxelSandbox
-      ? 'A seeded, endless voxel wilderness. Mine, craft and build with friends.'
+      ? 'A seeded, endless voxel wilderness. Mine, craft and build in Minecraft Survival.'
       : 'An endless, procedurally generated forest with distant cabins, wildlife, resources and a shared camp.',
     mode: 'survival',
     walls: voxelSandbox ? [] : ghostMaps.forest.walls.filter(wall => !outer.includes(wall) && !workshopWalls.includes(wall) && wall.h <= 4),

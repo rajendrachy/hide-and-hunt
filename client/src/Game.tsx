@@ -345,7 +345,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   if (survival) {
     mission = mapDef.city && cityState
       ? `Neighborhood request: donate ${cityState.questResource} (${cityState.questProgress}/3)`
-      : 'Forage, hunt, eat and build your camp!';
+      : voxelMode ? 'Explore, mine blocks and build. Forage for berries to stay fed.'
+        : 'Forage, hunt, eat and build your camp!';
     const candidates = [
       ...view.survivalResources.map(([x, z, kind]) => ({ x, z, label: kind === 0 ? 'Wood' : kind === 1 ? 'Stone' : 'Berries' })),
       ...view.wildlife.map(([x, z, kind]) => ({ x, z, label: kind === 0 ? 'Deer' : 'Boar' })),
@@ -430,7 +431,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   };
 
   return (
-    <div className="game" ref={root}>
+    <div className={`game${voxelMode ? ' voxel-game' : ''}`} ref={root}>
       <canvas ref={canvas} onPointerDown={pDown} onPointerMove={pMove} onPointerUp={pUp} onPointerCancel={pUp} />
       {me.status === 'hidden' && <div className="veil">You are hidden</div>}
       {view.danger > 0 && <div className="danger" style={{ opacity: view.danger }} />}
@@ -438,7 +439,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
 
       <header className="hud">
         <div className="hud-pill">
-          <strong className="clock">{view.phase === 'prep' ? `${survival ? 'CAMP' : 'PREP'} ${view.time}s` : clock}</strong>
+          <strong className="clock">{view.phase === 'prep' ? `${voxelMode ? 'WORLD' : survival ? 'CAMP' : 'PREP'} ${view.time}s` : clock}</strong>
           <span className="sep" />
           {survival && mapDef.city && cityState && compactLayout ? (
             <span>{currentDistrict} · ❤️ {me.health} · Hunger {me.hunger}%</span>
@@ -452,7 +453,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               <li>Rupees <b>{me.cityCoins}</b></li>
             </ul>
           ) : survival ? (
-            <span>❤️ {me.health} · Hunger {me.hunger}</span>
+            <span>❤️ {me.health}% · Hunger {me.hunger}%</span>
           ) : !hunter ? (
             <span>{'❤️'.repeat(me.lives)}{'🖤'.repeat(Math.max(0, 3 - me.lives))} ({me.hits}/6)</span>
           ) : (
@@ -464,7 +465,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             <span className="compass-target">{targetPt?.label || ''}</span>
             <span className="compass-distance">{compassDistance === null ? '' : `(${compassDistance}m)`}</span>
             <span className="compass-floor">F{1 + Math.round(me.y / 3.4)}</span>
-            {view.phase === 'prep' &&             <span className="compass-prep">{survival ? 'CAMP' : 'PREP'}: {view.time}s</span>}
+            {view.phase === 'prep' && <span className="compass-prep">{voxelMode ? 'WORLD' : survival ? 'CAMP' : 'PREP'}: {view.time}s</span>}
           </div>
         </div>
         <div className="hud-right">
@@ -495,7 +496,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         )}
         {(!survival || desktop || survivalHudOpen) && <>
         <div className="mission-card">
-          <span className="m-tag">{survival ? voxelMode ? 'WILDWOOD · BLOCK SURVIVAL' : mapDef.city ? `${currentDistrict.toUpperCase()} · KATHMANDU` : 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
+          <span className="m-tag">{survival ? voxelMode ? 'MINECRAFT SURVIVAL' : mapDef.city ? `${currentDistrict.toUpperCase()} · KATHMANDU` : 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
           <strong>{mission}</strong>
           {!hunter && !survival && <span className="m-role">{charRoleTask(view.players.find(p => p.id === me.id)?.char ?? '')}</span>}
           {survival
@@ -503,13 +504,15 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             : <div className="work-bar"><i style={{ width: `${view.workPct}%` }} /></div>}
           {compass && <span className="m-compass">{compass}</span>}
           {!survival && me.item && <span className="m-item">{me.item === 'stick' ? '🪵 Stick Ready (Blocks 1 hit)' : '🛡️ Shield Ready (Blocks 1 hit)'}</span>}
-          {survival && <span className="m-item">Bag · {me.survivalInventory.wood} wood · {me.survivalInventory.stone} stone · {me.survivalInventory.berries} berries · {me.survivalInventory.meat} meat · {me.survivalInventory.hide} hide{me.spear ? ' · Spear' : me.hatchet ? ' · Hatchet' : ''}{mapDef.city ? ` · ${me.cityCoins} rupees` : ''}</span>}
+          {survival && (voxelMode
+            ? <span className="m-item">Food · {me.survivalInventory.berries} berries · {voxelState?.tools.pickaxe ? 'Pickaxe ' : ''}{voxelState?.tools.axe ? 'Axe ' : ''}{voxelState?.tools.shovel ? 'Shovel' : ''}</span>
+            : <span className="m-item">Bag · {me.survivalInventory.wood} wood · {me.survivalInventory.stone} stone · {me.survivalInventory.berries} berries · {me.survivalInventory.meat} meat · {me.survivalInventory.hide} hide{me.spear ? ' · Spear' : me.hatchet ? ' · Hatchet' : ''}{mapDef.city ? ` · ${me.cityCoins} rupees` : ''}</span>)}
           {survival && abilityDetails && <span className="m-item">Ability · {abilityDetails.ability}: {abilityDetails.info}</span>}
           {!hunter && !survival && <span className="m-item">Workshop · {me.materials.scrap} scrap / {me.materials.cloth} cloth</span>}
           {survival && (
             <div className="food-actions">
               <button disabled={!me.survivalInventory.berries} onClick={() => room.send('action', 'eat-berries')}>Eat berries ({me.survivalInventory.berries})</button>
-              <button disabled={!me.survivalInventory.meat} onClick={() => room.send('action', 'eat-meat')}>Eat meat ({me.survivalInventory.meat})</button>
+              {!voxelMode && <button disabled={!me.survivalInventory.meat} onClick={() => room.send('action', 'eat-meat')}>Eat meat ({me.survivalInventory.meat})</button>}
             </div>
           )}
         </div>
@@ -522,7 +525,14 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             <li>Rupees <b>{me.cityCoins}</b></li>
           </ul>
         )}
-        {survival ? (
+        {survival && voxelMode ? (
+          <ul className="tasks voxel-tasks">
+            <li>Mine blocks <b>{desktop ? 'Left-click' : 'Mine button'}</b></li>
+            <li>Place blocks <b>{desktop ? 'Right-click' : 'Place button'}</b></li>
+            <li>Selected block <b>{voxelState?.selected ?? 'None'}</b></li>
+            <li>Crafting table <b>Green marker on map</b></li>
+          </ul>
+        ) : survival ? (
           <ul className="tasks">
             <li>Tools <b>{me.hatchet ? 'Hatchet ' : ''}{me.spear ? 'Spear' : !me.hatchet ? 'None yet' : ''}</b></li>
             <li>Campfire <b>{view.structures.some(s => s[2] === 0) ? 'Built' : 'Blueprint'}</b></li>
@@ -587,7 +597,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {view.phase === 'prep' && (
           <>
             <div className="prep-countdown" role="timer" aria-label={`${survival ? 'Camp begins' : 'Preparation ends'} in ${view.time} seconds`}>
-              <span>{survival ? 'CAMP BEGINS IN' : 'PREPARATION ENDS IN'}</span>
+              <span>{voxelMode ? 'WORLD BEGINS IN' : survival ? 'CAMP BEGINS IN' : 'PREPARATION ENDS IN'}</span>
               <strong>{view.time}</strong>
               <span>SECONDS</span>
             </div>
@@ -622,7 +632,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       </div>
 
       {(view.me.workshopOpen || (survival && view.me.buildSite)) && (
-        <section className={`workshop-panel${survival && view.me.buildSite ? ' survival-camp-panel' : ''}`} aria-label={survival ? 'Camp crafting and building' : 'Salvage workshop crafting'}>
+        <section className={`workshop-panel${survival && view.me.buildSite ? ' survival-camp-panel' : ''}`} aria-label={voxelMode ? 'Minecraft Survival crafting table' : survival ? 'Camp crafting and building' : 'Salvage workshop crafting'}>
           {survival && view.me.workshopOpen && view.me.buildSite && (
             <div className="camp-tabs" role="tablist" aria-label="Camp workbench actions">
               <button className={campTab === 'craft' ? 'selected' : ''} role="tab" aria-selected={campTab === 'craft'} onClick={() => setCampTab('craft')}>Crafting</button>
@@ -631,7 +641,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           )}
             {view.me.workshopOpen && voxelMode && (
               <>
-                <strong>Voxel Crafting Table</strong>
+                <strong>Minecraft Crafting Table</strong>
                 <span>Wood {voxelState?.inventory.wood ?? 0} · Stone {voxelState?.inventory.stone ?? 0}</span>
                 <button className="primary" disabled={!voxelState || voxelState.tools.pickaxe || voxelState.inventory.wood < 3 || voxelState.inventory.stone < 2}
                   onClick={() => room.send('craft', 'pickaxe')}>Craft Pickaxe · 3 wood + 2 stone</button>
@@ -735,7 +745,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       {voxelState && !spectator && (
         <section className="voxel-panel" aria-label="Voxel inventory and block selection">
           <div className="voxel-world-info">
-            <strong>WILDWOOD BLOCK SURVIVAL</strong>
+            <strong>MINECRAFT SURVIVAL</strong>
             <span>Seed {voxelState.seed} · {Math.sin(voxelState.time * Math.PI * 2 - Math.PI / 2) > 0 ? 'Day' : 'Night'}</span>
           </div>
           <div className="voxel-hotbar" role="group" aria-label="Select a block to place">
@@ -747,7 +757,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               </button>
             ))}
           </div>
-          <small>{voxelState.tools.pickaxe ? 'Pickaxe ' : ''}{voxelState.tools.axe ? 'Axe ' : ''}{voxelState.tools.shovel ? 'Shovel' : ''}{!Object.values(voxelState.tools).some(Boolean) ? 'Craft tools at the workbench' : ''}</small>
+          <small>
+            {showTouch ? 'Use Mine and Place buttons. Tap a block to select it.' : 'Left-click mine · Right-click place · 1–5 select'}
+            {' · '}
+            {[voxelState.tools.pickaxe ? 'Pickaxe' : '', voxelState.tools.axe ? 'Axe' : '', voxelState.tools.shovel ? 'Shovel' : ''].filter(Boolean).join(' · ') || 'Craft tools at the table'}
+          </small>
         </section>
       )}
 

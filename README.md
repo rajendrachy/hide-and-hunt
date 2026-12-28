@@ -25,8 +25,8 @@ The Render blueprint creates only the web service. Add a persistent PostgreSQL d
 - A heartbeat and red edges mean the hunter is near.
 - Desktop: WASD, click view (or drag / arrows) to look, Shift sprint, Space jump, E use, Q ability, T trap.
 
-## Wildwood Block Survival
-Choose **Wildwood · Block Survival** in map voting to start a separate, cooperative voxel-survival mode; the original Wildwood Survival map is unchanged. Each match gets a seeded, expanding grassland and forest, with a day/night cycle, health and hunger, berry foraging, block mining and placing, and a block hotbar. Gather wood and stone by mining, then use the workbench to craft a pickaxe, axe, or shovel.
+## Minecraft Survival
+Choose **Minecraft Survival** in map voting to start a separate, cooperative voxel-survival mode; the original Wildwood Survival map is unchanged. Each match gets a seeded, expanding grassland and forest, with a day/night cycle, health and hunger, berry foraging, block mining and placing, and a block hotbar. Hunger drains slowly over one in-game day (three meals); gather berries to refill it. Gather wood and stone by mining, then use the crafting table to make a pickaxe, axe, or shovel.
 
 - Desktop: left-click a block to mine, right-click to place the selected block, and press 1–5 to select a block. Press E at the workbench or on berries.
 - Mobile: use the Mine and Place buttons, tap a block slot to select it, and use the on-screen Interact button at the workbench or berries.

@@ -760,7 +760,7 @@ export default function App() {
           </div>
           <p className="sub">{mapCategory === 'ghost'
             ? 'Hide from the hunter, complete objectives and escape.'
-            : 'Choose Wildwood or explore a stylized Kathmandu with neighborhoods, markets, monsoon weather and community events.'}</p>
+            : 'Choose classic Wildwood, Minecraft Survival, or explore Kathmandu with neighborhoods, markets and community events.'}</p>
           <div className="maps">
             {MAP_IDS.filter(id => (MAPS[id].mode ?? 'ghost') === mapCategory).map(id => (
               <button key={id} className={mine.vote === id ? 'on' : ''} onClick={() => room.send('vote', id)}>

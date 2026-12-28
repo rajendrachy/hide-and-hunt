@@ -331,13 +331,18 @@ console.log('maps: passed');
   assert.ok(g.start(() => 0.25));
   assert.equal(g.map.id, 'wildwood_voxel');
   assert.equal(g.map.voxelSandbox, true);
+  assert.equal(g.map.name, 'Minecraft Survival');
   assert.equal(g.time, CFG.survivalPrep);
   assert.equal(g.list.some(p => p.ai), false, 'voxel survival is cooperative');
   assert.equal(g.view(player.id).voxel?.seed, seed, 'each match receives a world seed');
   assert.ok(g.survivalResources.some(resource => resource.kind === 'berries'), 'procedural food spawns support hunger management');
   player.survivalInventory.berries = 1; player.hunger = 20;
   g.action(player.id, 'eat-berries');
-  assert.equal(player.hunger, 48, 'foraged berries restore hunger in the block mode');
+  assert.ok(Math.abs(player.hunger - (20 + 100 / 3)) < 0.001, 'one meal restores one third of the hunger bar');
+  player.hunger = 100;
+  g.tick(200);
+  assert.ok(Math.abs(player.hunger - (100 - 100 / 3)) < 0.001,
+    'hunger drops by one meal per eight in-game hours, or three meals per day');
 
   let target: { x: number; y: number; z: number } | undefined;
   for (let x = -6; x <= 6 && !target; x++) for (let z = 2; z <= 18; z++) {

@@ -28,6 +28,8 @@ export type Say = { id: string; line: LineId };
 export type Noise = { x: number; z: number; t: number };
 export type Phase = 'lobby' | 'prep' | 'playing' | 'results';
 type MatchEvent = 'second-wind' | 'hunter-rush' | 'echoing-footsteps';
+const VOXEL_DAY_SECONDS = 600;
+const VOXEL_MEAL_HUNGER = 100 / 3;
 type SurvivalResource = Pt & { kind: SurvivalResourceKind; amount: number; taken: boolean; worldChunk?: string };
 type Wildlife = Pt & { kind: WildlifeKind; alive: boolean; worldChunk?: string };
 type Threat = Move & {
@@ -246,7 +248,7 @@ export class Game {
     if (this.map.mode === 'survival') {
       if (kind === 'eat-berries' && p.survivalInventory.berries > 0) {
         p.survivalInventory.berries--;
-        p.hunger = Math.min(100, p.hunger + 28);
+        p.hunger = Math.min(100, p.hunger + (this.map.voxelSandbox ? VOXEL_MEAL_HUNGER : 28));
       }
       if (kind === 'eat-meat' && p.survivalInventory.meat > 0) {
         p.survivalInventory.meat--;
@@ -585,7 +587,7 @@ export class Game {
 
   tick(dt: number) {
     if (this.phase === 'lobby') return;
-    if (this.map.voxelSandbox) this.worldClock += dt;
+    if (this.map.voxelSandbox) this.worldClock = (this.worldClock + dt) % VOXEL_DAY_SECONDS;
     this.time -= dt;
     if (this.phase === 'results') { if (this.time <= 0) this.toLobby(); return; }
     if (this.phase === 'prep' && this.time <= 0) {
@@ -836,7 +838,8 @@ export class Game {
     const raining = !!city && this.cityRain;
     const flooded = raining && !covered && city!.floodZones.some(zone => dist(p, zone) < zone.radius)
       && !this.structures.some(s => s.built && s.kind === 'shelter' && this.near(p, s, 5));
-    p.hunger = Math.max(0, p.hunger - dt * (raining && !covered ? 0.4 : 0.25));
+    const hungerRate = this.map.voxelSandbox ? 100 / VOXEL_DAY_SECONDS : raining && !covered ? 0.4 : 0.25;
+    p.hunger = Math.max(0, p.hunger - dt * hungerRate);
     if (flooded) p.health = Math.max(0, p.health - dt * 1.2);
     if (p.hunger <= 0) p.health = Math.max(0, p.health - dt * 4);
     else if (this.structures.some(s => s.built && s.kind === 'shelter' && this.near(p, s, 3)))

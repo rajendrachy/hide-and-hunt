@@ -371,6 +371,55 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .voxel-touch-actions{position:absolute;z-index:7;right:14px;bottom:max(136px,calc(env(safe-area-inset-bottom) + 136px));display:flex;flex-direction:column;gap:8px;pointer-events:auto}
 .voxel-touch-actions button{min-width:64px;min-height:44px;border:1px solid var(--mint);border-radius:12px;background:#102019e8;color:var(--text);font-weight:800;touch-action:manipulation}
 .voxel-touch-actions button:active{background:var(--mint);color:#102019}
+.voxel-game{
+  --voxel-surface:rgba(15,29,22,.94);
+  --voxel-surface-soft:rgba(23,39,30,.94);
+  --voxel-border:#91b785;
+  --voxel-accent:#f1d391;
+  --voxel-green:#9bdd8d;
+  --voxel-text:#f5f3e8;
+}
+.voxel-game .hud-pill,
+.voxel-game .mission-card,
+.voxel-game .tasks,
+.voxel-game .voxel-panel,
+.voxel-game .workshop-panel,
+.voxel-game .slot{
+  color:var(--voxel-text);background:var(--voxel-surface);border-color:var(--voxel-border);
+  border-radius:12px;box-shadow:0 8px 26px #0009
+}
+.voxel-game .mission-card{border-left:3px solid var(--voxel-green)}
+.voxel-game .tasks{border-left:3px solid var(--voxel-green)}
+.voxel-game .m-tag,
+.voxel-game .clock,
+.voxel-game .prep-countdown span,
+.voxel-game .workshop-panel strong,
+.voxel-game .voxel-world-info strong{color:var(--voxel-accent)}
+.voxel-game .m-compass,
+.voxel-game .m-item,
+.voxel-game .voxel-hotbar button b{color:var(--voxel-green)}
+.voxel-game .work-bar{background:#0b160f}
+.voxel-game .work-bar i{background:linear-gradient(90deg,#7bbb71,var(--voxel-green))}
+.voxel-game .prep-countdown{border-color:var(--voxel-border);background:var(--voxel-surface);box-shadow:0 0 30px #8fc77d22,0 12px 32px #0008}
+.voxel-game .prep-countdown strong{text-shadow:0 0 24px #9bdd8d55}
+.voxel-game .banner{background:var(--voxel-surface);border-color:var(--voxel-border);color:var(--voxel-text)}
+.voxel-game .voxel-panel{width:min(450px,calc(100vw - 20px));}
+.voxel-game .voxel-hotbar button{background:var(--voxel-surface-soft);border-color:#6b886b;color:var(--voxel-text)}
+.voxel-game .voxel-hotbar button.selected{border-color:var(--voxel-accent);box-shadow:0 0 10px #f1d39144}
+.voxel-game .voxel-hotbar button kbd{color:var(--voxel-accent)}
+.voxel-game .voxel-touch-actions button,
+.voxel-game .act{background:var(--voxel-surface-soft);border-color:var(--voxel-border);color:var(--voxel-text);box-shadow:0 5px 16px #0008}
+.voxel-game .voxel-touch-actions button:active,
+.voxel-game .act:active{background:var(--voxel-green);color:#132116}
+.voxel-game .hud-right .small,
+.voxel-game .food-actions button{background:var(--voxel-surface-soft);border-color:var(--voxel-border);color:var(--voxel-text)}
+.voxel-game .hud-right .exit-btn{border-color:#d58b7e!important;color:#ffd2c9!important}
+@media(max-width:520px){
+  .voxel-game .voxel-hotbar{width:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+  .voxel-game .voxel-hotbar button{min-width:0;grid-template-columns:1fr;text-align:center;padding:5px 2px}
+  .voxel-game .voxel-hotbar button kbd,.voxel-game .voxel-hotbar button b{grid-column:1}
+  .voxel-game .voxel-world-info{width:100%;justify-content:space-between}
+}
 
 /* Mobile Touch Controls */
 .stamina{position:absolute;bottom:10px;left:35%;width:30%;height:7px;background:#0009;border-radius:99px;pointer-events:none;overflow:hidden}

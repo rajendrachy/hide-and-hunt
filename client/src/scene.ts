@@ -509,6 +509,8 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       }
       mesh.count = limit;
       mesh.instanceMatrix.needsUpdate = true;
+      mesh.boundingBox = null;
+      mesh.boundingSphere = null;
     }
   };
   const getVoxelTarget = (action: 'mine' | 'place') => {
