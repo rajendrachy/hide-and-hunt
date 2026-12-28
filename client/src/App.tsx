@@ -145,6 +145,11 @@ export default function App() {
     setBusy(true);
     client.reconnect(token).then(attach).catch(() => remember(null)).finally(() => setBusy(false));
   }, []);
+  const lobbyVote = view?.players.find(player => player.id === view.me.id)?.vote;
+  useEffect(() => {
+    if (!room || view?.phase !== 'lobby' || !lobbyVote) return;
+    setMapCategory(MAPS[lobbyVote].mode ?? 'ghost');
+  }, [room, view?.phase, lobbyVote]);
 
   async function submitAuth(e?: React.FormEvent) {
     e?.preventDefault();
