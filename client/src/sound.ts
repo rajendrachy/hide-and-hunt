@@ -1,23 +1,32 @@
 /** All sounds are synthesised, so there are no audio files to download. */
 import type { View } from '../../server/game';
 let ac: AudioContext | null = null;
-let survivalAmbienceWanted = false;
-let stopSurvivalAmbience: (() => void) | null = null;
+type AmbienceKind = 'forest' | 'city';
+let ambienceWanted: AmbienceKind | null = null;
+let activeAmbience: AmbienceKind | null = null;
+let stopAmbience: (() => void) | null = null;
 
-function syncSurvivalAmbience() {
+function syncAmbience() {
   if (!ac || ac.state !== 'running') return;
-  if (survivalAmbienceWanted && !stopSurvivalAmbience) stopSurvivalAmbience = startSurvivalAmbience();
-  else if (!survivalAmbienceWanted && stopSurvivalAmbience) {
-    stopSurvivalAmbience();
-    stopSurvivalAmbience = null;
-  }
+  if (ambienceWanted === activeAmbience) return;
+  stopAmbience?.();
+  stopAmbience = null;
+  activeAmbience = ambienceWanted;
+  if (activeAmbience) stopAmbience = activeAmbience === 'city' ? startCityAmbience() : startForestAmbience();
 }
 
-function startSurvivalAmbience() {
-  if (!ac) return () => {};
+function noiseBuffer() {
+  if (!ac) return null;
   const buffer = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
   const samples = buffer.getChannelData(0);
   for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  return buffer;
+}
+
+function startForestAmbience() {
+  if (!ac) return () => {};
+  const buffer = noiseBuffer();
+  if (!buffer) return () => {};
 
   const wind = ac.createBufferSource();
   wind.buffer = buffer;
@@ -49,7 +58,7 @@ function startSurvivalAmbience() {
   swell.start();
   let chirpTimer = 0;
   const chirp = () => {
-    if (!ac || ac.state !== 'running' || !survivalAmbienceWanted) return;
+    if (!ac || ac.state !== 'running' || ambienceWanted !== 'forest') return;
     [0, 0.18, 0.38].forEach((delay, i) => {
       const start = [1500, 2050, 1750][i];
       tone(start, 0.16, 0.025, 'sine', delay, start * (i === 1 ? 0.78 : 1.28));
@@ -74,11 +83,79 @@ function startSurvivalAmbience() {
   };
 }
 
+function startCityAmbience() {
+  if (!ac) return () => {};
+  const buffer = noiseBuffer();
+  if (!buffer) return () => {};
+
+  const traffic = ac.createBufferSource();
+  traffic.buffer = buffer;
+  traffic.loop = true;
+  const trafficFilter = ac.createBiquadFilter();
+  trafficFilter.type = 'lowpass';
+  trafficFilter.frequency.value = 240;
+  const trafficGain = ac.createGain();
+  trafficGain.gain.value = 0.008;
+  const trafficSwell = ac.createOscillator();
+  trafficSwell.frequency.value = 0.035;
+  const swellDepth = ac.createGain();
+  swellDepth.gain.value = 0.005;
+  traffic.connect(trafficFilter).connect(trafficGain).connect(ac.destination);
+  trafficSwell.connect(swellDepth).connect(trafficGain.gain);
+
+  const crowd = ac.createBufferSource();
+  crowd.buffer = buffer;
+  crowd.loop = true;
+  const crowdFilter = ac.createBiquadFilter();
+  crowdFilter.type = 'bandpass';
+  crowdFilter.frequency.value = 760;
+  crowdFilter.Q.value = 0.55;
+  const crowdGain = ac.createGain();
+  crowdGain.gain.value = 0.002;
+  crowd.connect(crowdFilter).connect(crowdGain).connect(ac.destination);
+
+  traffic.start();
+  trafficSwell.start();
+  crowd.start();
+  const timers: number[] = [];
+  const horn = () => {
+    if (!ac || ac.state !== 'running' || ambienceWanted !== 'city') return;
+    const root = [330, 370, 415, 440][Math.floor(Math.random() * 4)];
+    tone(root, 0.24, 0.025, 'triangle', 0, root * 0.82);
+    tone(root * 1.25, 0.2, 0.014, 'sawtooth', 0.12, root);
+    timers.push(window.setTimeout(horn, 10000 + Math.random() * 13000));
+  };
+  const bell = () => {
+    if (!ac || ac.state !== 'running' || ambienceWanted !== 'city') return;
+    const root = [784, 880, 988][Math.floor(Math.random() * 3)];
+    tone(root, 0.72, 0.022, 'sine', 0, root * 0.995);
+    tone(root * 2, 0.48, 0.01, 'sine');
+    timers.push(window.setTimeout(bell, 24000 + Math.random() * 18000));
+  };
+  timers.push(window.setTimeout(horn, 4200 + Math.random() * 4000));
+  timers.push(window.setTimeout(bell, 9000 + Math.random() * 9000));
+
+  return () => {
+    timers.forEach(window.clearTimeout);
+    traffic.stop();
+    trafficSwell.stop();
+    crowd.stop();
+    traffic.disconnect();
+    trafficFilter.disconnect();
+    trafficGain.disconnect();
+    trafficSwell.disconnect();
+    swellDepth.disconnect();
+    crowd.disconnect();
+    crowdFilter.disconnect();
+    crowdGain.disconnect();
+  };
+}
+
 export function unlock() {
   try {
     ac ||= new AudioContext();
-    if (ac.state === 'suspended') void ac.resume().then(syncSurvivalAmbience).catch(() => {});
-    else syncSurvivalAmbience();
+    if (ac.state === 'suspended') void ac.resume().then(syncAmbience).catch(() => {});
+    else syncAmbience();
   } catch { /* no audio */ }
 }
 function tone(freq: number, dur: number, vol: number, type: OscillatorType = 'sine', delay = 0, end = freq) {
@@ -103,19 +180,19 @@ export function createSound(on: () => boolean) {
   return (v: View | null) => {
     if (!v) {
       prev = null;
-      survivalAmbienceWanted = false;
-      syncSurvivalAmbience();
+      ambienceWanted = null;
+      syncAmbience();
       return;
     }
     const p = prev; prev = v;
     if (!on() || (v.phase !== 'prep' && v.phase !== 'playing')) {
-      survivalAmbienceWanted = false;
-      syncSurvivalAmbience();
+      ambienceWanted = null;
+      syncAmbience();
       return;
     }
     const survival = v.mode === 'survival';
-    survivalAmbienceWanted = survival;
-    syncSurvivalAmbience();
+    ambienceWanted = survival ? v.map === 'kathmandu' ? 'city' : 'forest' : null;
+    syncAmbience();
     const now = performance.now();
     if (!survival) {
       if (v.danger > 0 && now - beat > 1100 - v.danger * 700) { beat = now; tone(62, 0.14, 0.5 * v.danger + 0.15); tone(52, 0.14, 0.4 * v.danger + 0.1, 'sine', 0.18); }

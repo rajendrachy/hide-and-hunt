@@ -14,7 +14,7 @@ Phones on the same Wi-Fi can open `http://<computer-ip>:2567`, but installing to
 3. Open the https address on Android Chrome, then menu > Add to Home screen.
 
 Check the host's current free-plan limits. Run a single server instance: rooms live in memory.
-To keep XP across restarts, add a PostgreSQL database and set `DATABASE_URL`.
+The Render blueprint creates only the web service. Add a persistent PostgreSQL database in Render and set the web service's `DATABASE_URL` environment variable to its connection string; otherwise accounts, login tokens, and XP are stored only in process memory and disappear when Render restarts or sleeps. A browser may then keep an old login token and show “Unauthorized account”; sign in again or continue as a guest. Accounts already lost from memory cannot be recovered.
 
 ## How to play
 - 2 to 10 players. One hunter, two when there are 6 or more.

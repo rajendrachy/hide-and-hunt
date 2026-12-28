@@ -224,6 +224,14 @@ export default function App() {
         : await client.joinById(code.trim().toUpperCase(), opts);
       attach(joined);
     } catch (e: any) {
+      const joinError = String(e?.message ?? '');
+      if (auth && !auth.guest && /unauthorized account/i.test(joinError)) {
+        saveAuth(null);
+        setName(auth.username);
+        setAuth(null);
+        setAuthErr('Your saved sign-in has expired. Sign in again, or continue as a guest. If your account was created without persistent storage, it may need to be created again.');
+        return;
+      }
       setError(kind === 'join' ? 'Could not join. Check the code, or the room is full or already playing.' : `Could not connect to the server. ${e?.message ?? ''}`);
     } finally { setBusy(false); }
   }

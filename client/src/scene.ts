@@ -10,13 +10,57 @@ import type { Quality } from './settings';
 export type Controls = { jx: number; jy: number; sprint: boolean; use: boolean; yaw: number; pitch: number; turn?: number };
 const PRESET = { low: { scale: 0.6, cap: 30, far: 17 }, balanced: { scale: 0.78, cap: 60, far: 24 }, high: { scale: 1, cap: 60, far: 34 } };
 
-function texture(base: string, line: string, kind: 'planks' | 'paper') {
+function texture(base: string, line: string, kind: 'planks' | 'paper' | 'brick' | 'ground' | 'asphalt' | 'pavers') {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d')!;
   g.fillStyle = base; g.fillRect(0, 0, 256, 256);
   g.fillStyle = line;
   if (kind === 'planks') for (let y = 0; y < 256; y += 32) { g.fillRect(0, y, 256, 3); g.fillRect((y * 5) % 256, y, 3, 32); }
-  else for (let x = 0; x < 256; x += 42) { g.fillRect(x, 0, 6, 256); for (let y = 20; y < 256; y += 64) g.fillRect(x + 20, y, 8, 14); }
+  else if (kind === 'paper') for (let x = 0; x < 256; x += 42) { g.fillRect(x, 0, 6, 256); for (let y = 20; y < 256; y += 64) g.fillRect(x + 20, y, 8, 14); }
+  else if (kind === 'brick') {
+    for (let y = 0; y < 256; y += 20) {
+      g.fillRect(0, y, 256, 2);
+      const offset = y % 40 === 0 ? 0 : 28;
+      for (let x = offset; x < 256; x += 56) g.fillRect(x, y, 2, 20);
+    }
+    for (let i = 0; i < 95; i++) {
+      g.fillStyle = `rgba(255,218,180,${Math.random() * 0.13})`;
+      g.fillRect(Math.random() * 256, Math.random() * 256, 30 + Math.random() * 22, 7 + Math.random() * 8);
+    }
+  } else if (kind === 'ground') {
+    for (let i = 0; i < 5200; i++) {
+      const shade = Math.random();
+      g.fillStyle = shade > 0.8 ? 'rgba(144,132,81,.24)' : shade > 0.4 ? 'rgba(37,76,37,.24)' : 'rgba(14,47,25,.2)';
+      g.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 4, 1 + Math.random() * 3);
+    }
+    for (let i = 0; i < 160; i++) {
+      g.strokeStyle = i % 3 ? 'rgba(92,126,56,.42)' : 'rgba(168,155,94,.28)';
+      g.lineWidth = 1;
+      const x = Math.random() * 256, y = Math.random() * 256;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 6, y - 2 - Math.random() * 5); g.stroke();
+    }
+  } else if (kind === 'asphalt') {
+    for (let i = 0; i < 3000; i++) {
+      const light = Math.random() > 0.55;
+      g.fillStyle = light ? 'rgba(193,190,169,.11)' : 'rgba(4,8,9,.18)';
+      g.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 3, 1 + Math.random() * 2);
+    }
+    g.strokeStyle = 'rgba(12,14,14,.28)'; g.lineWidth = 1.5;
+    for (let i = 0; i < 7; i++) {
+      const x = Math.random() * 256, y = Math.random() * 256;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 5 + Math.random() * 12, y + 3 + Math.random() * 9); g.stroke();
+    }
+  } else if (kind === 'pavers') {
+    for (let y = 0; y < 256; y += 32) {
+      const offset = y % 64 === 0 ? 0 : 30;
+      for (let x = offset; x < 256; x += 60) {
+        g.strokeStyle = `rgba(22,27,27,${0.18 + Math.random() * 0.16})`;
+        g.lineWidth = 2; g.strokeRect(x, y, 58, 30);
+        g.fillStyle = `rgba(224,215,190,${Math.random() * 0.08})`;
+        g.fillRect(x + 4, y + 4, 48, 22);
+      }
+    }
+  }
   for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.25})`; g.fillRect(Math.random() * 256, Math.random() * 256, 3, 3); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -33,9 +77,12 @@ function bake(g: THREE.BufferGeometry, map: MapDef, tint = 1) {
       const d = Math.hypot(x - s.x, (y - 2.6) * 0.6, z - s.z);
       l += Math.max(0, 1 - d / 9) ** 2 * 2.2;
     }
+    const daylight = map.mode === 'survival';
+    const sun = daylight ? Math.max(0, n.getX(i) * -0.42 + n.getY(i) * 0.84 + n.getZ(i) * 0.34) * 0.24 : 0;
+    const ambient = daylight ? 0.66 : 0.13;
     const shade = (Math.abs(n.getX(i)) > 0.5 ? 0.8 : 1) * tint * (y < 0.05 && n.getY(i) === 0 ? 0.6 : 1);
     const [r, gr, b] = map.theme.light;
-    col.set([(0.13 + l * r) * shade, (0.12 + l * gr) * shade, (0.2 + l * b) * shade], i * 3);
+    col.set([(ambient + sun + l * r) * shade, (ambient + sun + l * gr) * shade, (ambient + sun + l * b) * shade], i * 3);
     const side = Math.abs(n.getY(i)) > 0.5;
     uv.setXY(i, (side ? x : x + z) / 3, (side ? z : y) / 3);
   }
@@ -62,7 +109,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const own = <T extends { dispose(): void }>(x: T) => (owned.push(x), x);
   const mat = (color: number, extra: THREE.MeshBasicMaterialParameters = {}) => own(new THREE.MeshBasicMaterial({ color, ...extra }));
   const add = <T extends THREE.Object3D>(o: T) => (scene.add(o), o);
-  const cityTraffic: { group: THREE.Group; anchorX: number; anchorZ: number; alongX: boolean; phase: number; scooter: boolean }[] = [];
+  const cityTraffic: { group: THREE.Group; anchorX: number; anchorZ: number; alongX: boolean; phase: number; kind: 'bus' | 'scooter' | 'rickshaw' }[] = [];
 
   const staticMesh = (geos: THREE.BufferGeometry[], tex: THREE.Texture) => {
     if (!geos.length) { tex.dispose(); return null; }
@@ -74,14 +121,14 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const floor = new THREE.PlaneGeometry(floorSize, map.city ? floorSize : map.unbounded ? floorSize : 56, 1, 1);
   floor.rotateX(-Math.PI / 2);
   if (!map.city && !map.unbounded) floor.translate(-3, 0, 0);
-  const floorMesh = staticMesh([bake(floor, map)], texture(...theme.floor, 'planks'));
+  const floorMesh = staticMesh([bake(floor, map)], texture(...theme.floor, map.city ? 'pavers' : map.unbounded ? 'ground' : 'planks'));
   if (map.city) {
     const roadGeometries = map.city.roads.map(road => {
       const geometry = new THREE.PlaneGeometry(road.w, road.d);
       geometry.rotateX(-Math.PI / 2); geometry.translate(road.x, 0.035, road.z);
       return bake(geometry, map, 0.8);
     });
-    staticMesh(roadGeometries, texture('#393e3d', '#474c4a', 'planks'));
+    staticMesh(roadGeometries, texture('#393e3d', '#474c4a', 'asphalt'));
   }
   // West Entrance Gate frame + glowing Prep Barrier (blocks entry during Prep)
   const gateMat = mat(0x2d3a2c);
@@ -94,10 +141,10 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   const prepBarrier = add(new THREE.Mesh(own(new THREE.BoxGeometry(0.2, 3.9, 6.0)), mat(0xf0b35a, { transparent: true, opacity: 0.42, fog: false })));
   prepBarrier.position.set(-28, 1.95, 0);
   prepBarrier.visible = !survivalMode;
-  staticMesh(walls.map((b, i) => bake(boxGeo(b), map, map.city ? 0.83 + (i % 5) * 0.07 : 1)), texture(...theme.wall, map.id === 'forest' ? 'planks' : 'paper'));
+  staticMesh(walls.map((b, i) => bake(boxGeo(b), map, map.city ? 0.83 + (i % 5) * 0.07 : 1)), texture(...theme.wall, map.city ? 'brick' : map.id === 'forest' ? 'planks' : 'paper'));
   if (map.city) {
     const roofs = walls.map(b => bake(boxGeo({ ...b, w: b.w + 0.9, d: b.d + 0.9, h: 0.35 }).translate(0, b.h, 0), map, 0.72));
-    staticMesh(roofs, texture('#57483b', '#645445', 'paper'));
+    staticMesh(roofs, texture('#57483b', '#645445', 'pavers'));
     const windowGeometry: THREE.BufferGeometry[] = [];
     for (const building of walls) {
       for (let y = 2.4; y < building.h - 1; y += 2.8) {
@@ -112,6 +159,91 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       }
     }
     staticMesh(windowGeometry, texture('#263f49', '#4b6871', 'paper'));
+    const balconyGeometries: THREE.BufferGeometry[] = [];
+    const shopLabels = ['TEA HOUSE', 'MOMO', 'GROCERY', 'TAILOR', 'HOTEL', 'SPICE SHOP'];
+    const signMaterials = shopLabels.map((label, i) => {
+      const sign = document.createElement('canvas'); sign.width = 512; sign.height = 128;
+      const ctx = sign.getContext('2d')!;
+      ctx.fillStyle = ['#942f2c', '#365e50', '#335b79', '#9b7138', '#563c68', '#8a4c31'][i];
+      ctx.fillRect(0, 0, sign.width, sign.height);
+      ctx.strokeStyle = '#e8c887'; ctx.lineWidth = 8; ctx.strokeRect(5, 5, sign.width - 10, sign.height - 10);
+      ctx.fillStyle = '#fff2d6'; ctx.font = 'bold 52px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, sign.width / 2, sign.height / 2, sign.width - 28);
+      const mapTexture = own(new THREE.CanvasTexture(sign)); mapTexture.colorSpace = THREE.SRGBColorSpace;
+      return own(new THREE.MeshBasicMaterial({ map: mapTexture, side: THREE.DoubleSide }));
+    });
+    const signGeo = own(new THREE.PlaneGeometry(2.6, 0.64));
+    const awningGeo = own(new THREE.BoxGeometry(0.58, 0.14, 1.05));
+    const awningMats = [0x9d3e35, 0xe7d2a7, 0x39715d, 0x315e80].map(color => mat(color));
+    const awningMeshes = awningMats.map(material => add(new THREE.InstancedMesh(awningGeo, material, 70)));
+    const awningCounts = awningMeshes.map(() => 0);
+    const signMeshes = signMaterials.map(material => add(new THREE.InstancedMesh(signGeo, material, 12)));
+    const signCounts = signMeshes.map(() => 0);
+    const cityTransform = new THREE.Object3D();
+    const balconyPart = (w: number, h: number, d: number, b: Box, y: number, yaw: number, localX: number, localZ: number) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.rotateY(yaw);
+      const x = b.x + localX * Math.cos(yaw) + localZ * Math.sin(yaw);
+      const z = b.z - localX * Math.sin(yaw) + localZ * Math.cos(yaw);
+      g.translate(x, y, z);
+      return bake(g, map, 0.82);
+    };
+    for (const [i, building] of walls.entries()) {
+      const yaw = [0, Math.PI, Math.PI / 2, -Math.PI / 2][i % 4];
+      const faceDepth = (i % 4 < 2 ? building.d : building.w) / 2 + 0.06;
+      for (let y = 3.2; y < building.h - 1.4 && y < 13; y += 5.2) {
+        const depth = faceDepth + 0.34;
+        balconyGeometries.push(
+          balconyPart(3.2, 0.16, 0.7, building, y, yaw, 0, depth),
+          balconyPart(3.2, 0.1, 0.08, building, y + 0.58, yaw, 0, depth + 0.29),
+        );
+        for (const x of [-1.45, -0.75, 0, 0.75, 1.45])
+          balconyGeometries.push(balconyPart(0.07, 0.55, 0.07, building, y + 0.3, yaw, x, depth + 0.29));
+      }
+      if (i % 3 !== 0) continue;
+      const front = (i % 4 < 2 ? building.d : building.w) / 2 + 0.08;
+      const shopIndex = (i / 3 | 0) % signMaterials.length;
+      cityTransform.position.set(building.x, 2.0, building.z);
+      cityTransform.rotation.set(0, yaw, 0);
+      cityTransform.translateZ(front + 0.06);
+      cityTransform.updateMatrix();
+      signMeshes[shopIndex].setMatrixAt(signCounts[shopIndex]++, cityTransform.matrix);
+      for (let stripe = 0; stripe < 5; stripe++) {
+        const materialIndex = (stripe + shopIndex) % awningMats.length;
+        cityTransform.position.set(building.x, 2.48, building.z);
+        cityTransform.rotation.set(0, yaw, 0);
+        cityTransform.translateX(-1.16 + stripe * 0.58);
+        cityTransform.translateZ(front + 0.5);
+        cityTransform.updateMatrix();
+        awningMeshes[materialIndex].setMatrixAt(awningCounts[materialIndex]++, cityTransform.matrix);
+      }
+    }
+    staticMesh(balconyGeometries, texture('#665044', '#332b26', 'paper'));
+    awningMeshes.forEach((mesh, i) => { mesh.count = awningCounts[i]; mesh.instanceMatrix.needsUpdate = true; });
+    signMeshes.forEach((mesh, i) => { mesh.count = signCounts[i]; mesh.instanceMatrix.needsUpdate = true; });
+
+    const cablePoints: number[] = [];
+    const addCable = (vertical: boolean, lane: number, strand: number) => {
+      const side = strand * 0.32;
+      for (let cell = -5; cell < 5; cell++) {
+        const start = cell * 36;
+        for (let segment = 0; segment < 6; segment++) {
+          const a = start + segment * 6, b = a + 6;
+          const sagA = 8.4 - Math.sin((segment / 6) * Math.PI) * 0.9 + strand * 0.18;
+          const sagB = 8.4 - Math.sin(((segment + 1) / 6) * Math.PI) * 0.9 + strand * 0.18;
+          if (vertical) cablePoints.push(lane * 36 + side, sagA, a, lane * 36 + side, sagB, b);
+          else cablePoints.push(a, sagA, lane * 36 + side, b, sagB, lane * 36 + side);
+        }
+      }
+    };
+    for (let lane = -5; lane <= 5; lane++) {
+      addCable(true, lane, -1); addCable(true, lane, 0); addCable(true, lane, 1);
+      addCable(false, lane, -1); addCable(false, lane, 0); addCable(false, lane, 1);
+    }
+    const cableGeo = own(new THREE.BufferGeometry());
+    cableGeo.setAttribute('position', new THREE.Float32BufferAttribute(cablePoints, 3));
+    add(new THREE.LineSegments(cableGeo, own(new THREE.LineBasicMaterial({ color: 0x25292a, transparent: true, opacity: 0.72 }))));
+
     const tankGeo = own(new THREE.CylinderGeometry(0.65, 0.72, 1.25, 8));
     const tanks = add(new THREE.InstancedMesh(tankGeo, mat(0x586c70), Math.ceil(walls.length / 3)));
     let tankIndex = 0;
@@ -208,30 +340,85 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   }
   const treeTrunkGeo = own(new THREE.CylinderGeometry(0.28, 0.42, 1, 6));
   const treeCanopyGeo = own(new THREE.ConeGeometry(1.35, 3.2, 7));
-  const forestTrunks = map.unbounded ? add(new THREE.InstancedMesh(treeTrunkGeo, mat(0x59402b), 900)) : null;
-  const forestCanopies = map.unbounded ? add(new THREE.InstancedMesh(treeCanopyGeo, mat(0x315b36), 900)) : null;
+  const treeLowerCanopyGeo = own(new THREE.ConeGeometry(1.8, 2.8, 8));
+  const broadleafGeo = own(new THREE.IcosahedronGeometry(1, 1));
+  const forestBushGeo = own(new THREE.DodecahedronGeometry(1, 0));
+  const forestTrunks = map.unbounded ? add(new THREE.InstancedMesh(treeTrunkGeo, mat(0x59402b), 2000)) : null;
+  const forestCanopies = map.unbounded ? add(new THREE.InstancedMesh(treeCanopyGeo, mat(0x315b36), 2000)) : null;
+  const forestLowerCanopies = map.unbounded ? add(new THREE.InstancedMesh(treeLowerCanopyGeo, mat(0x294a2e), 2000)) : null;
+  const forestBroadleaf = map.unbounded ? add(new THREE.InstancedMesh(broadleafGeo, mat(0x376b3b), 2000)) : null;
+  const forestBroadleafLow = map.unbounded ? add(new THREE.InstancedMesh(broadleafGeo, mat(0x315c35), 2000)) : null;
+  const forestBushes = map.unbounded ? add(new THREE.InstancedMesh(forestBushGeo, mat(0x3c6738), 700)) : null;
   const treeTransform = new THREE.Object3D();
   let forestChunkKey = '';
   const updateForest = (x: number, z: number) => {
-    if (!map.unbounded || !forestTrunks || !forestCanopies) return;
+    if (!map.unbounded || !forestTrunks || !forestCanopies || !forestLowerCanopies || !forestBroadleaf || !forestBroadleafLow || !forestBushes) return;
     const key = `${Math.floor(x / WORLD_CHUNK_SIZE)}:${Math.floor(z / WORLD_CHUNK_SIZE)}`;
     if (key === forestChunkKey) return;
     forestChunkKey = key;
-    const trees = worldTreesNear(x, z, map).slice(0, forestTrunks.instanceMatrix.count);
+    const trees = worldTreesNear(x, z, map, 2).slice(0, forestTrunks.instanceMatrix.count);
+    let bushIndex = 0;
     trees.forEach((tree, i) => {
       treeTransform.position.set(tree.x, tree.h * 0.23, tree.z);
       treeTransform.scale.set(1, tree.h * 0.42, 1);
       treeTransform.updateMatrix();
       forestTrunks.setMatrixAt(i, treeTransform.matrix);
-      treeTransform.position.set(tree.x, tree.h * 0.68, tree.z);
-      treeTransform.scale.set(tree.h / 6.5, tree.h / 5.2, tree.h / 6.5);
-      treeTransform.updateMatrix();
-      forestCanopies.setMatrixAt(i, treeTransform.matrix);
+      const broadleaf = i % 5 === 1;
+      if (broadleaf) {
+        treeTransform.position.set(tree.x, 0, tree.z); treeTransform.scale.setScalar(0); treeTransform.updateMatrix();
+        forestCanopies.setMatrixAt(i, treeTransform.matrix);
+        forestLowerCanopies.setMatrixAt(i, treeTransform.matrix);
+        treeTransform.position.set(tree.x, tree.h * 0.72, tree.z);
+        treeTransform.scale.set(tree.h * 0.28, tree.h * 0.22, tree.h * 0.28);
+        treeTransform.rotation.y = (i * 2.399) % (Math.PI * 2); treeTransform.updateMatrix();
+        forestBroadleaf.setMatrixAt(i, treeTransform.matrix);
+        forestBroadleaf.setColorAt(i, new THREE.Color().setHSL(0.29 + (i % 5) * 0.008, 0.38 + (i % 3) * 0.05, 0.26 + (i % 4) * 0.02));
+        treeTransform.position.y = tree.h * 0.54;
+        treeTransform.scale.set(tree.h * 0.22, tree.h * 0.16, tree.h * 0.23);
+        treeTransform.updateMatrix();
+        forestBroadleafLow.setMatrixAt(i, treeTransform.matrix);
+        forestBroadleafLow.setColorAt(i, new THREE.Color().setHSL(0.28 + (i % 5) * 0.008, 0.44, 0.22 + (i % 4) * 0.018));
+      } else {
+        treeTransform.position.set(tree.x, tree.h * 0.68, tree.z);
+        treeTransform.scale.set(tree.h / 6.5, tree.h / 5.2, tree.h / 6.5);
+        treeTransform.updateMatrix();
+        forestCanopies.setMatrixAt(i, treeTransform.matrix);
+        forestCanopies.setColorAt(i, new THREE.Color().setHSL(0.27 + (i % 5) * 0.008, 0.42 + (i % 3) * 0.04, 0.24 + (i % 4) * 0.018));
+        treeTransform.position.set(tree.x, tree.h * 0.47, tree.z);
+        treeTransform.scale.set(tree.h / 5.2, tree.h / 8.5, tree.h / 5.2);
+        treeTransform.rotation.y = (i * 2.399) % (Math.PI * 2);
+        treeTransform.updateMatrix();
+        forestLowerCanopies.setMatrixAt(i, treeTransform.matrix);
+        treeTransform.position.set(tree.x, 0, tree.z); treeTransform.scale.setScalar(0); treeTransform.updateMatrix();
+        forestBroadleaf.setMatrixAt(i, treeTransform.matrix);
+        forestBroadleafLow.setMatrixAt(i, treeTransform.matrix);
+      }
+      if (i % 3 === 0 && bushIndex < forestBushes.instanceMatrix.count) {
+        treeTransform.position.set(tree.x + (i % 2 ? 1.4 : -1.4), 0.38, tree.z + (i % 4 < 2 ? 0.9 : -0.9));
+        treeTransform.scale.set(0.65 + (i % 3) * 0.12, 0.48 + (i % 2) * 0.1, 0.65 + (i % 4) * 0.08);
+        treeTransform.rotation.set(0, i * 0.31, i % 2 ? 0.12 : -0.12);
+        treeTransform.updateMatrix();
+        forestBushes.setMatrixAt(bushIndex, treeTransform.matrix);
+        forestBushes.setColorAt(bushIndex, new THREE.Color().setHSL(0.29 + (i % 4) * 0.012, 0.46, 0.25 + (i % 3) * 0.025));
+        bushIndex++;
+      }
     });
     forestTrunks.count = trees.length;
     forestCanopies.count = trees.length;
+    forestLowerCanopies.count = trees.length;
+    forestBroadleaf.count = trees.length;
+    forestBroadleafLow.count = trees.length;
+    forestBushes.count = bushIndex;
     forestTrunks.instanceMatrix.needsUpdate = true;
     forestCanopies.instanceMatrix.needsUpdate = true;
+    forestLowerCanopies.instanceMatrix.needsUpdate = true;
+    forestBroadleaf.instanceMatrix.needsUpdate = true;
+    forestBroadleafLow.instanceMatrix.needsUpdate = true;
+    forestBushes.instanceMatrix.needsUpdate = true;
+    if (forestCanopies.instanceColor) forestCanopies.instanceColor.needsUpdate = true;
+    if (forestBroadleaf.instanceColor) forestBroadleaf.instanceColor.needsUpdate = true;
+    if (forestBroadleafLow.instanceColor) forestBroadleafLow.instanceColor.needsUpdate = true;
+    if (forestBushes.instanceColor) forestBushes.instanceColor.needsUpdate = true;
   };
   // Carnival festoon bulbs along the midway booths
   if (map.id === 'carnival') {
@@ -308,17 +495,27 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
 
     const busBodyGeo = own(new THREE.BoxGeometry(5.2, 1.65, 2.1));
     const busWindowGeo = own(new THREE.BoxGeometry(0.82, 0.72, 0.06));
-    const busWheelGeo = own(new THREE.CylinderGeometry(0.42, 0.42, 0.18, 8).rotateZ(Math.PI / 2));
+    const busWheelGeo = own(new THREE.CylinderGeometry(0.42, 0.42, 0.18, 8).rotateX(Math.PI / 2));
     const scooterBodyGeo = own(new THREE.BoxGeometry(1.35, 0.42, 0.55));
-    const scooterWheelGeo = own(new THREE.CylinderGeometry(0.28, 0.28, 0.16, 8).rotateZ(Math.PI / 2));
+    const scooterWheelGeo = own(new THREE.CylinderGeometry(0.28, 0.28, 0.16, 8).rotateX(Math.PI / 2));
+    const rickshawBodyGeo = own(new THREE.BoxGeometry(1.3, 0.72, 1.15));
+    const rickshawRoofGeo = own(new THREE.BoxGeometry(1.45, 0.14, 1.35));
+    const rickshawWheelGeo = own(new THREE.CylinderGeometry(0.32, 0.32, 0.14, 8).rotateX(Math.PI / 2));
+    const rickshawMaterials = [mat(0x9f4333), mat(0xe4c56f), mat(0x39725f)];
     const trafficMaterials = [mat(0xc58b3d), mat(0x3e7791), mat(0xa84637), mat(0x304249), mat(0x2d2925)];
     for (const [i, vehicle] of map.city.traffic.entries()) {
       const group = add(new THREE.Group());
-      const scooter = vehicle.kind === 'scooter';
-      if (scooter) {
+      if (vehicle.kind === 'scooter') {
         const body = new THREE.Mesh(scooterBodyGeo, trafficMaterials[i % trafficMaterials.length]); body.position.y = 0.65; group.add(body);
         for (const x of [-0.48, 0.48]) {
           const wheel = new THREE.Mesh(scooterWheelGeo, trafficMaterials[4]); wheel.position.set(x, 0.28, 0); group.add(wheel);
+        }
+      } else if (vehicle.kind === 'rickshaw') {
+        const body = new THREE.Mesh(rickshawBodyGeo, rickshawMaterials[i % rickshawMaterials.length]); body.position.set(-0.2, 0.86, 0); group.add(body);
+        const canopy = new THREE.Mesh(rickshawRoofGeo, rickshawMaterials[(i + 1) % rickshawMaterials.length]); canopy.position.set(-0.2, 1.57, 0); group.add(canopy);
+        const seat = new THREE.Mesh(scooterBodyGeo, trafficMaterials[4]); seat.scale.set(0.6, 0.42, 1.1); seat.position.set(0.68, 0.88, 0); group.add(seat);
+        for (const [x, z] of [[-0.58, -0.62], [-0.58, 0.62], [0.76, 0]] as const) {
+          const wheel = new THREE.Mesh(rickshawWheelGeo, trafficMaterials[4]); wheel.position.set(x, 0.34, z); group.add(wheel);
         }
       } else {
         const body = new THREE.Mesh(busBodyGeo, trafficMaterials[i % trafficMaterials.length]); body.position.y = 1.2; group.add(body);
@@ -332,7 +529,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       const alongX = Math.abs(Math.sin(vehicle.yaw)) > 0.5;
       group.rotation.y = alongX ? 0 : Math.PI / 2;
       group.position.set(vehicle.x, 0, vehicle.z);
-      cityTraffic.push({ group, anchorX: vehicle.x, anchorZ: vehicle.z, alongX, phase: i * 1.7, scooter });
+      cityTraffic.push({ group, anchorX: vehicle.x, anchorZ: vehicle.z, alongX, phase: i * 1.7, kind: vehicle.kind });
     }
   }
 
@@ -342,13 +539,14 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     const w = add(new THREE.Mesh(pane, moonlight)); w.position.set(x, y, side * 23.65); w.rotation.y = side > 0 ? Math.PI : 0;
   }
   // characters and lantern use cheap lights; the world itself is pre-lit
-  const hemi = add(new THREE.HemisphereLight(0x9aa4d0, 0x24141a, 0.95));
-  const moonDir = add(new THREE.DirectionalLight(0x9cb4eb, 0.85));
+  const hemi = add(new THREE.HemisphereLight(survivalMode ? 0xe7f5ff : 0x9aa4d0, survivalMode ? 0x53604c : 0x24141a, survivalMode ? 1.25 : 0.95));
+  const moonDir = add(new THREE.DirectionalLight(survivalMode ? 0xffe6c6 : 0x9cb4eb, survivalMode ? 1.25 : 0.85));
   moonDir.position.set(8, 14, -6);
   const lantern = add(new THREE.PointLight(0xffb060, 6.5, 10, 1.4));
   const dust = own(new THREE.BufferGeometry());
   dust.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Array.from({ length: 360 }, (_, i) => i % 3 === 1 ? Math.random() * 2.8 : (Math.random() - 0.5) * 14)), 3));
   const motes = add(new THREE.Points(dust, own(new THREE.PointsMaterial({ color: 0xffd9a8, size: 0.025, transparent: true, opacity: 0.6 }))));
+  motes.visible = !map.city;
   const rainPositions = new Float32Array(360 * 3);
   for (let i = 0; i < rainPositions.length; i += 3) {
     rainPositions[i] = (Math.random() - 0.5) * 34;
@@ -810,9 +1008,9 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     syncAvatars(v, dt, spectating || m.status === 'hidden' ? null : { x: me.x, z: me.z, y: me.y, yaw: facing, speed: moved });
 
     const repaired = v.gens.filter(g => g >= 1).length;
-    hemi.intensity = v.blackout ? 0.55 : 0.85 + repaired * 0.24;
+    hemi.intensity = survivalMode ? 1.25 : v.blackout ? 0.55 : 0.85 + repaired * 0.24;
     lantern.position.set(me.x - Math.sin(controls.yaw) * 0.5, 1.6 + me.y, me.z - Math.cos(controls.yaw) * 0.5);
-    lantern.intensity = v.blackout ? 2 : 5 + Math.sin(now / 90) * 0.5 + Math.sin(now / 37) * 0.3;
+    lantern.intensity = survivalMode ? 0 : v.blackout ? 2 : 5 + Math.sin(now / 90) * 0.5 + Math.sin(now / 37) * 0.3;
     lampMat.color.setHex(repaired === 0 && Math.sin(now / 130) + Math.sin(now / 47) > 1.3 ? 0x5a4020 : 0xffd9a0);
     motes.position.set(me.x, Math.sin(now / 2500) * 0.15, me.z);
     // blackout closes the view in; generators brighten range; frenzy turns the darkness red
@@ -831,7 +1029,8 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       drops.needsUpdate = true;
     }
     for (const vehicle of cityTraffic) {
-      const travel = Math.sin(now / (vehicle.scooter ? 19000 : 26000) + vehicle.phase) * 156;
+      const speed = vehicle.kind === 'scooter' ? 19000 : vehicle.kind === 'rickshaw' ? 33000 : 26000;
+      const travel = Math.sin(now / speed + vehicle.phase) * 156;
       vehicle.group.position.x = vehicle.alongX ? travel : vehicle.anchorX;
       vehicle.group.position.z = vehicle.alongX ? vehicle.anchorZ : travel;
       vehicle.group.rotation.y = vehicle.alongX ? (Math.cos(now / 26000 + vehicle.phase) >= 0 ? 0 : Math.PI) : (Math.cos(now / 26000 + vehicle.phase) >= 0 ? Math.PI / 2 : -Math.PI / 2);

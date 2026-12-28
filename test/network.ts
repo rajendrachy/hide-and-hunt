@@ -53,6 +53,7 @@ try {
   await wait(300);
   assert.equal(views.get(accountRoom).me.cosmetics.outfit, 'outfit_classic', 'authenticated account loadout reaches the match');
   await accountRoom.leave();
+  await assert.rejects(client.create('hide', { private: true, name: 'Expired', uid: 'expired-user', token: 'expired-token' }), /Unauthorized account/);
   await assert.rejects(client.create('hide', { private: true, name: 'Spoof', uid: regData.uid }), 'account UID alone cannot join as that account');
   const host = watch(await client.create('hide', { private: true, name: 'Host' }));
   assert.match(host.roomId, /^[A-Z2-9]{5}$/);

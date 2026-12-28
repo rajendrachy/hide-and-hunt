@@ -18,7 +18,7 @@ export type CityDef = {
   districts: CityDistrict[];
   landmarks: CityLandmark[];
   roads: Box[];
-  traffic: (Pt & { yaw: number; kind: 'bus' | 'scooter' })[];
+  traffic: (Pt & { yaw: number; kind: 'bus' | 'scooter' | 'rickshaw' })[];
   market: Pt;
   communityBoard: Pt;
   floodZones: (Pt & { radius: number })[];
@@ -86,7 +86,7 @@ function worldTreeChunk(cx: number, cz: number, map: MapDef) {
   if (cached) return cached;
   const random = chunkRandom(cx, cz, map.worldSeed ?? 1, 0x51f15e);
   const trees: Box[] = [];
-  for (let i = 0; i < 54; i++) {
+  for (let i = 0; i < 72; i++) {
     const x = cx * WORLD_CHUNK_SIZE + 5 + random() * (WORLD_CHUNK_SIZE - 10);
     const z = cz * WORLD_CHUNK_SIZE + 5 + random() * (WORLD_CHUNK_SIZE - 10);
     if (!clearOfStaticSites(x, z, map, 6)) continue;
@@ -98,11 +98,11 @@ function worldTreeChunk(cx: number, cz: number, map: MapDef) {
   if (treeCache.size > 256) treeCache.delete(treeCache.keys().next().value!);
   return trees;
 }
-export function worldTreesNear(x: number, z: number, map: MapDef): Box[] {
+export function worldTreesNear(x: number, z: number, map: MapDef, chunkRadius = 1): Box[] {
   if (!map.unbounded) return [];
   const cx = Math.floor(x / WORLD_CHUNK_SIZE), cz = Math.floor(z / WORLD_CHUNK_SIZE);
   const trees: Box[] = [];
-  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
+  for (let dx = -chunkRadius; dx <= chunkRadius; dx++) for (let dz = -chunkRadius; dz <= chunkRadius; dz++)
     trees.push(...worldTreeChunk(cx + dx, cz + dz, map));
   return trees;
 }
@@ -336,6 +336,7 @@ export const MAPS: Record<MapId, MapDef> = {
         { x: -120, z: 0, yaw: Math.PI / 2, kind: 'bus' }, { x: 80, z: 0, yaw: -Math.PI / 2, kind: 'bus' },
         { x: 0, z: -72, yaw: 0, kind: 'scooter' }, { x: 0, z: 108, yaw: Math.PI, kind: 'scooter' },
         { x: -72, z: 36, yaw: Math.PI / 2, kind: 'scooter' },
+        { x: 108, z: 0, yaw: -Math.PI / 2, kind: 'rickshaw' }, { x: -36, z: 72, yaw: Math.PI / 2, kind: 'rickshaw' },
       ],
       market: { x: -36, z: -36 },
       communityBoard: { x: 0, z: 0 },
@@ -359,7 +360,7 @@ export const MAPS: Record<MapId, MapDef> = {
         { x: 5, z: 9, kind: 'garden' },
       ],
     },
-    theme: { sky: 0x182634, floor: ['#666764', '#3b3e3d'], wall: ['#a66e50', '#694633'], prop: ['#aa8154', '#654a32'], hide: ['#4d3929', '#241b15'], light: [0.92, 0.79, 0.58] },
+    theme: { sky: 0x91b4ca, floor: ['#817e73', '#4b4b45'], wall: ['#ab654b', '#694633'], prop: ['#aa8154', '#654a32'], hide: ['#4d3929', '#241b15'], light: [1, 0.96, 0.84] },
   },
   wildwood: {
     ...ghostMaps.forest,
@@ -405,6 +406,7 @@ export const MAPS: Record<MapId, MapDef> = {
         { x: -5, z: 12, kind: 'garden' },
       ],
     },
+    theme: { sky: 0x91b6c5, floor: ['#526246', '#293d29'], wall: ['#644a36', '#382a20'], prop: ['#72593b', '#3e3322'], hide: ['#2f4a2c', '#152414'], light: [0.92, 1, 0.78] },
   },
 };
 export const MAP_IDS = Object.keys(MAPS) as MapId[];

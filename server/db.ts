@@ -13,6 +13,8 @@ const url = process.env.DATABASE_URL;
 const pool = url ? new pg.Pool({ connectionString: url, max: 5 }) : null;
 const mem = new Map<string, Profile>();
 const memAccounts = new Map<string, Account>();
+if (!url && process.env.NODE_ENV === 'production')
+  console.warn('DATABASE_URL is unset; accounts and progression are temporary and will be lost when this server restarts.');
 
 const hashPass = (password: string, salt = crypto.randomBytes(16).toString('hex')) => {
   const derived = crypto.scryptSync(password, salt, 32).toString('hex');
