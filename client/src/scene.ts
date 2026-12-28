@@ -526,7 +526,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       let speed = sprint
         ? (hunter ? CFG.hunterSprint : CFG.sprint) + (adrenaline ? 1 : 0) + rescueHaste
         : (hunter ? CFG.hunterWalk : CFG.walk) + rescueHaste;
-      if (hunter && v.frenzy) speed += CFG.frenzyBoost;
+      if (hunter && (v.frenzy || v.event === 'hunter-rush')) speed += CFG.frenzyBoost;
       step(me, mx, mz, speed, dt, v.open, map, v.phase === 'prep');
     }
     sendClock += dt;

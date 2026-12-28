@@ -229,6 +229,13 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 }
 .prep-countdown span{color:var(--amber);font-size:clamp(11px,2vw,15px);font-weight:800;letter-spacing:.16em}
 .prep-countdown strong{color:var(--text);font:900 clamp(76px,16vw,144px)/.95 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 0 28px #f0b35a88}
+.round-event{
+  display:flex;flex-direction:column;gap:4px;max-width:min(560px,90vw);padding:10px 16px;
+  border:1px solid #ff4d5a99;border-radius:12px;background:#1a0e1ee8;
+  box-shadow:0 0 24px #ff4d5a33,0 8px 24px #0008;
+}
+.round-event strong{color:#ff929a;font-size:12px;letter-spacing:.1em}
+.round-event span{color:var(--text);font-size:14px;font-weight:700}
 .banner{margin:0;padding:6px 14px;border-radius:999px;background:#110e1cd9;border:1px solid var(--line);font-size:13px}
 .banner.alert{border-color:#ff4d5a77;color:#ff8a93}
 .toast{margin:0;padding:7px 16px;border-radius:999px;background:#14281de6;border:1px solid var(--mint);color:var(--mint);font-weight:800;font-size:14px;box-shadow:0 6px 20px #0008}

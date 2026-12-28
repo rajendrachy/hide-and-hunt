@@ -15,6 +15,7 @@ export type Player = Move & {
 export type Say = { id: string; line: LineId };
 export type Noise = { x: number; z: number; t: number };
 export type Phase = 'lobby' | 'prep' | 'playing' | 'results';
+type MatchEvent = 'second-wind' | 'hunter-rush' | 'echoing-footsteps';
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z);
 /** Blocks captures and interactions through walls via exact 2D segment-vs-AABB intersection. */
@@ -65,6 +66,11 @@ export class Game {
   private noiseClock = 0;
   blackout = 0;
   private nextBlackout = 60;
+  event: MatchEvent | '' = '';
+  eventTime = 0;
+  private nextEvent = 0;
+  private eventRandom: () => number = Math.random;
+  private eventNoiseClock = 0;
   private brains = new Map<string, AiBrain>();
   catchRoll: () => number = Math.random;
   get frenzy() { return this.phase === 'playing' && this.time <= CFG.frenzy; }
@@ -196,12 +202,15 @@ export class Game {
     this.evidence = false;
     this.keyCount = 0; this.doorOpen = false; this.traps = []; this.noises = []; this.winner = '';
     this.blackout = 0; this.nextBlackout = 45 + random() * 30;
+    this.event = ''; this.eventTime = 0; this.nextEvent = 35 + random() * 30;
+    this.eventRandom = random; this.eventNoiseClock = 0;
     this.phase = 'prep'; this.time = CFG.prep;
     return true;
   }
 
   toLobby() {
     this.phase = 'lobby'; this.time = 0; this.winner = '';
+    this.event = ''; this.eventTime = 0; this.nextEvent = 0; this.eventNoiseClock = 0;
     this.brains.clear();
     for (const p of this.list) {
       if (p.ai) { this.players.delete(p.id); continue; }
@@ -227,6 +236,28 @@ export class Game {
       this.blackout = Math.max(0, this.blackout - dt);
       this.nextBlackout -= dt;
       if (this.nextBlackout <= 0) { this.blackout = CFG.blackout; this.nextBlackout = 60 + Math.random() * 30; }
+      this.nextEvent -= dt;
+      if (this.event) {
+        this.eventTime = Math.max(0, this.eventTime - dt);
+        if (this.eventTime === 0) this.event = '';
+      }
+      if (!this.event && this.nextEvent <= 0) {
+        const events: MatchEvent[] = ['second-wind', 'hunter-rush', 'echoing-footsteps'];
+        this.event = events[Math.floor(this.eventRandom() * events.length)];
+        this.eventTime = 15;
+        this.nextEvent = 65 + this.eventRandom() * 30;
+      }
+      if (this.event === 'echoing-footsteps') {
+        this.eventNoiseClock -= dt;
+        if (this.eventNoiseClock <= 0) {
+          this.eventNoiseClock = 2;
+          for (const p of this.players.values()) {
+            if (p.role === 'survivor' && p.status === 'active') this.noise(p);
+          }
+        }
+      } else {
+        this.eventNoiseClock = 0;
+      }
     }
     this.noiseClock -= dt;
     const pulse = this.noiseClock <= 0;
@@ -244,7 +275,7 @@ export class Game {
             phase: this.phase,
             doorOpen: this.doorOpen,
             blackout: this.blackout > 0,
-            frenzy: this.frenzy,
+            frenzy: this.frenzy || this.event === 'hunter-rush',
             map: this.map,
             players: this.list,
             noises: this.noises,
@@ -277,6 +308,7 @@ export class Game {
       const drain = hunter ? 24 : 15;
       const regen = hunter ? 12 : 18;
       if (sprinting && !adrenaline) p.stamina -= drain * dt; else if (!sprinting) p.stamina += regen * dt;
+      if (!sprinting && !hunter && this.event === 'second-wind') p.stamina += regen * dt;
       p.stamina = Math.max(0, Math.min(100, p.stamina));
       if (p.stamina === 0) p.tired = true;
       if (p.stamina > 30) p.tired = false;
@@ -286,7 +318,7 @@ export class Game {
       const speed = frozen ? 0 : sprinting
         ? sprintSpd + (adrenaline ? 1 : 0) + rescueHaste
         : walkSpd + rescueHaste;
-      const boost = hunter && this.frenzy ? CFG.frenzyBoost : 0;
+      const boost = hunter && (this.frenzy || this.event === 'hunter-rush') ? CFG.frenzyBoost : 0;
       step(p, p.input.mx, p.input.mz, frozen ? 0 : speed + boost, dt, this.doorOpen, this.map, this.phase === 'prep');
       if (hunter && p.x < -27.5) p.x = -27.5; // Keep hunter inside the estate; outside yard is survivor safe zone
       if (pulse && sprinting) this.noise(p);
@@ -513,6 +545,7 @@ export class Game {
     const workPct = Math.min(100, Math.round((workDone / workTotal) * 100));
     return {
       danger: Math.round(danger * 10) / 10, blackout: this.blackout > 0, frenzy: this.frenzy, bellRing: this.bellRing > 0,
+      event: this.event, eventTime: Math.ceil(this.eventTime),
       map: this.map.id, phase: this.phase, time: Math.ceil(this.time), winner: this.winner, keyCount: this.keyCount, gens: this.gens,
       fuse: this.fuse, totem: this.totem, evidence: this.evidence, open: this.doorOpen, workPct,
       me: {

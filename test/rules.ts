@@ -92,6 +92,24 @@ function match(n: number) {
   assert.equal(match(10).hunters.length, 2);
 }
 console.log('rules: all passed');
+// random match events activate on schedule, update stamina, and are included in each player's view
+{
+  const g = new Game();
+  g.add('event-a', 'Event A', 'runner');
+  g.add('event-b', 'Event B', 'medic');
+  g.start(() => 0);
+  run(g, CFG.prep);
+  const survivor = g.list.find(p => p.role === 'survivor')!;
+  survivor.stamina = 40;
+  run(g, 35.1);
+  assert.equal(g.event, 'second-wind');
+  assert.equal(g.view(survivor.id).event, 'second-wind');
+  run(g, 1);
+  assert.ok(survivor.stamina >= 75, 'Second Wind doubles survivor stamina recovery');
+  run(g, 14.2);
+  assert.equal(g.event, '', 'event ends after its duration');
+  console.log('random events: passed');
+}
 // blackout, frenzy, danger warning and tactical escape advice
 {
   const { g, hunters: [h], survivors: [s] } = match(2);

@@ -417,6 +417,16 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       <div className="centre">
         {toast && <p className="toast">{toast}</p>}
         {me.advice && <p className="advice-alert">⚠ Hunter near! {adviceArrow}{me.advice}</p>}
+        {view.event && (
+          <div className="round-event" role="status" aria-live="off">
+            <strong>ROUND EVENT · {view.eventTime}s</strong>
+            <span>
+              {view.event === 'second-wind' ? 'SECOND WIND — Survivor stamina recovers faster'
+                : view.event === 'hunter-rush' ? "HUNTER'S RUSH — The hunter moves faster"
+                  : 'ECHOING FOOTSTEPS — Survivor locations are revealed by noise'}
+            </span>
+          </div>
+        )}
         {view.phase === 'prep' && (
           <>
             <div className="prep-countdown" role="timer" aria-label={`Preparation ends in ${view.time} seconds`}>
