@@ -54,6 +54,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const [voiceMode, setVoiceMode] = useState(set.current.voice);
   const [showMap, setShowMap] = useState(false);
   const [mapFloor, setMapFloor] = useState<number | 'all'>('all');
+  const [confirmExit, setConfirmExit] = useState(false);
   const [survivalHudOpen, setSurvivalHudOpen] = useState(false);
   const [voxelHudOpen, setVoxelHudOpen] = useState(false);
   const [campTab, setCampTab] = useState<'craft' | 'build'>('craft');
@@ -548,7 +549,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const exitGame = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     if (document.pointerLockElement === canvas.current) document.exitPointerLock?.();
-    onExit();
+    setConfirmExit(true);
   };
 
   return (
@@ -947,6 +948,18 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
 
       {loading && <div className="loading"><MapArt id={view.map} /><h2>{MAPS[view.map].name}</h2><p>{tip}</p><div className="pbar"><i style={{ width: '75%' }} /></div></div>}
       {editing && <div className="editbar">Drag the buttons to move them. <button className="primary" onClick={doneEditing}>Done</button></div>}
+      {confirmExit && (
+        <div className="modal" style={{ zIndex: 40 }} onClick={() => setConfirmExit(false)}>
+          <div onClick={e => e.stopPropagation()}>
+            <h2>Leave this game?</h2>
+            <p className="sub">Are you sure you want to go back to the main menu?</p>
+            <div className="split-actions">
+              <button type="button" onClick={() => setConfirmExit(false)}>Cancel</button>
+              <button type="button" className="danger-btn" onClick={() => { setConfirmExit(false); onExit(); }}>Confirm Leave</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
