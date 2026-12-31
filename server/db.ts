@@ -18,7 +18,8 @@ type MemoryMessage = FriendMessage & { toUid: string };
 
 const empty = (): Profile => ({ xp: 0, coins: 0, matches: 0, wins: 0, history: [], cosmetics: createCosmeticProfile() });
 const url = process.env.DATABASE_URL;
-const pool = url ? new pg.Pool({ connectionString: url, max: 5 }) : null;
+const localDb = !url || /localhost|127\.0\.0\.1/.test(url);
+const pool = url ? new pg.Pool({ connectionString: url, max: 5, ...(localDb ? {} : { ssl: { rejectUnauthorized: false } }) }) : null;
 const mongoUri = process.env.MONGODB_URI;
 const mongoClient = mongoUri ? new MongoClient(mongoUri) : null;
 let mongoAccounts: Collection<Account & Document> | null = null;
