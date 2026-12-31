@@ -239,6 +239,7 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 }
 
 .hud-left{position:absolute;top:max(56px,calc(env(safe-area-inset-top) + 46px));left:12px;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:240px;z-index:7}
+.hud-left.open{pointer-events:auto;max-height:min(68dvh,calc(100dvh - 150px));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding-bottom:6px;z-index:10}
 .tasks-toggle-btn{
   pointer-events:auto;width:fit-content;min-height:34px;padding:5px 12px;border-radius:10px;
   background:#110e1ce6;backdrop-filter:blur(8px);border:1px solid #f0b35a88;color:var(--amber);

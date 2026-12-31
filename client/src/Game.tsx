@@ -275,7 +275,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       i => room.send('input', i), () => set.current.quality,
       () => setSettings({ ...set.current, quality: 'balanced' }), () => watchRef.current);
     const block = (e: Event) => {
-      if (e.type === 'touchmove' && e.target instanceof Element && e.target.closest('.survival-mobile-hud.open')) return;
+      if (e.type === 'touchmove' && e.target instanceof Element && e.target.closest('.hud-left.open, .city-map-panel, .workshop-panel')) return;
       e.preventDefault();
     };
     const el = root.current!;
@@ -851,7 +851,10 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         </section>
       )}
 
-      <aside className={`hud-left ${survival && compactLayout ? `survival-mobile-hud${tasksOpen ? ' open' : ''}` : ''}`}>
+      <aside
+        className={`hud-left${tasksOpen ? ' open' : ''}${survival && compactLayout ? ' survival-mobile-hud' : ''}`}
+        onPointerDown={e => { if (tasksOpen) e.stopPropagation(); }}
+      >
         <button
           type="button"
           className={`tasks-toggle-btn${tasksOpen ? ' open' : ''}`}
