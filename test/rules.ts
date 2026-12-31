@@ -331,6 +331,10 @@ console.log('maps: passed');
   assert.ok(g.map.city!.landmarks.some(l => l.name === 'Gaun Haat Bazaar'));
   assert.ok(g.map.survival!.resources.length >= 10, 'Ghodsuwa Gaun has rural resources');
   assert.ok(g.map.survival!.animals.length >= 3, 'Ghodsuwa Gaun has rural wildlife');
+  // Verify player can walk inside a rural village house through its doorway
+  const visitor = { x: -22, z: -10.5, y: 0, vy: 0 };
+  step(visitor, 0, -1, 6, 0.9, false, g.map);
+  assert.ok(visitor.z < -13 && visitor.z > -19 && Math.abs(visitor.x - -22) < 1, 'Player can walk inside Ghodsuwa Gaun house');
   console.log('Ghodsuwa Gaun Survival: passed');
 }
 for (const mapId of ['wildwood', 'kathmandu'] as const) {

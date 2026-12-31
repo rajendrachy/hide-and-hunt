@@ -130,7 +130,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     const floor = new THREE.PlaneGeometry(floorSize, map.city ? floorSize : map.unbounded ? floorSize : 56, 1, 1);
     floor.rotateX(-Math.PI / 2);
     if (!map.city && !map.unbounded) floor.translate(-3, 0, 0);
-    return staticMesh([bake(floor, map)], texture(...theme.floor, map.city ? 'pavers' : map.unbounded ? 'ground' : 'planks'));
+    return staticMesh([bake(floor, map)], texture(...theme.floor, map.id === 'ghodsuwa_gaun' ? 'ground' : map.city ? 'pavers' : map.unbounded ? 'ground' : 'planks'));
   })();
   const voxelMeshes = new Map<VoxelBlock, THREE.InstancedMesh>();
   const voxelCells = new Map<VoxelBlock, VoxelCell[]>();
@@ -161,7 +161,9 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       geometry.rotateX(-Math.PI / 2); geometry.translate(road.x, 0.035, road.z);
       return bake(geometry, map, 0.8);
     });
-    staticMesh(roadGeometries, texture('#393e3d', '#474c4a', 'asphalt'));
+    staticMesh(roadGeometries, map.id === 'ghodsuwa_gaun'
+      ? texture('#8b6d46', '#677a42', 'ground')
+      : texture('#393e3d', '#474c4a', 'asphalt'));
   }
   // West Entrance Gate frame + glowing Prep Barrier (blocks entry during Prep)
   const gateMat = mat(0x2d3a2c);
@@ -175,7 +177,13 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   prepBarrier.position.set(-28, 1.95, 0);
   prepBarrier.visible = !survivalMode;
   staticMesh(walls.map((b, i) => bake(boxGeo(b), map, map.city ? 0.83 + (i % 5) * 0.07 : 1)), texture(...theme.wall, map.city ? 'brick' : map.id === 'forest' ? 'planks' : 'paper'));
-  if (map.city) {
+  if (map.id === 'ghodsuwa_gaun' && map.city) {
+    const cottageRoofs = map.city.coveredPlaces.slice(3).map(c =>
+      bake(boxGeo({ x: c.x, z: c.z, w: 10.8, d: 8.8, h: 0.42 }).translate(0, 3.5, 0), map, 0.78),
+    );
+    staticMesh(cottageRoofs, texture('#9e7c4c', '#6e5230', 'planks'));
+  }
+  if (map.city && map.id !== 'ghodsuwa_gaun') {
     const roofs = walls.map(b => bake(boxGeo({ ...b, w: b.w + 0.9, d: b.d + 0.9, h: 0.35 }).translate(0, b.h, 0), map, 0.72));
     staticMesh(roofs, texture('#57483b', '#645445', 'pavers'));
     const windowGeometry: THREE.BufferGeometry[] = [];

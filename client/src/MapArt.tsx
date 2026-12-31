@@ -10,7 +10,7 @@ export default function MapArt({ id }: { id: MapId }) {
   return (
     <svg viewBox={viewBox} className="mapart" style={{ background: hex(m.theme.sky) }}>
       <rect x={bounds.minX} y={bounds.minZ} width={bounds.maxX - bounds.minX} height={bounds.maxZ - bounds.minZ} fill={m.theme.floor[1]} />
-      {m.city?.roads.map((road, i) => <rect key={`road-${i}`} x={road.x - road.w / 2} y={road.z - road.d / 2} width={road.w} height={road.d} fill="#505655" />)}
+      {m.city?.roads.map((road, i) => <rect key={`road-${i}`} x={road.x - road.w / 2} y={road.z - road.d / 2} width={road.w} height={road.d} fill={id === 'ghodsuwa_gaun' ? '#8b6d46' : '#505655'} />)}
       {m.lamps.map((l, i) => <circle key={i} cx={l.x} cy={l.z} r="5" fill={`rgb(${m.theme.light.map(v => v * 255).join()})`} opacity=".13" />)}
       {[...m.furniture, ...m.walls].map((b, i) => <rect key={i} x={b.x - b.w / 2} y={b.z - b.d / 2} width={b.w} height={b.d} fill={b.low ? m.theme.prop[0] : (id === 'forest' || m.mode === 'survival') && b.w < 1.1 && b.d < 1.1 ? '#3f6b3a' : m.theme.wall[0]} />)}
       <circle cx={m.workshop.station.x} cy={m.workshop.station.z} r="1" fill="#7ddf8a" stroke="#eaffed" strokeWidth=".35" />

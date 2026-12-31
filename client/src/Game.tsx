@@ -514,7 +514,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       >
         <rect x={radarX} y={radarZ} width="69" height="50" fill="#0d0b16ee" />
         {!survival && <rect x="-36" y="-24" width="8" height="48" fill="#17241988" />}
-        {mapDef.city?.roads.map((road, i) => <rect key={`road-${i}`} x={road.x - road.w / 2} y={road.z - road.d / 2} width={road.w} height={road.d} fill="#515857" />)}
+        {mapDef.city?.roads.map((road, i) => <rect key={`road-${i}`} x={road.x - road.w / 2} y={road.z - road.d / 2} width={road.w} height={road.d} fill={mapDef.id === 'ghodsuwa_gaun' ? '#8b6d46' : '#515857'} />)}
         {decksToShow.map((deck, i) => (
           <rect
             key={`deck-${i}`}
@@ -608,7 +608,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     .map(district => ({ district, distance: Math.hypot(me.x - district.x, me.z - district.z) }))
     .sort((a, b) => a.distance - b.distance)[0];
   const currentDistrict = cityDistrict && cityDistrict.distance <= cityDistrict.district.radius
-    ? cityDistrict.district.name : (mapDef.id === 'ghodsuwa_gaun' ? 'Village Fields' : 'Backstreets');
+    ? cityDistrict.district.name : (mapDef.id === 'ghodsuwa_gaun' ? 'Ghodsuwa Gaun' : 'Backstreets');
   const keysLeft = Math.max(0, 3 - view.keyCount);
   const gensDone = view.gens.filter(x => x >= 1).length;
   const gensLeft = Math.max(0, 3 - gensDone);
@@ -971,7 +971,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         )}
         {survival && mapDef.city && cityState && (
           <div className={`round-event city-event ${cityState.rain ? 'rain' : ''}`} role="status">
-            <strong>{cityState.rain ? `MONSOON RAIN · ${cityState.weatherSeconds}s` : `KATHMANDU CITY · ${currentDistrict}`}</strong>
+            <strong>{cityState.rain ? `MONSOON RAIN · ${cityState.weatherSeconds}s` : `${mapDef.id === 'ghodsuwa_gaun' ? 'GHODSUWA GAUN' : 'KATHMANDU CITY'} · ${currentDistrict}`}</strong>
             <span>{cityState.festivalComplete ? 'Festival preparations complete! Your team earned a reward.' : cityState.festivalSeconds > 0 ? `Festival preparations · donate at the community board (${cityState.festivalProgress}/6)` : 'Festival event complete for this run'}</span>
           </div>
         )}
@@ -982,7 +982,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               <strong>{view.time}</strong>
               <span>SECONDS</span>
             </div>
-            <p className="banner">{survival ? voxelMode ? 'Mine blocks, forage for berries and explore your seeded world!' : mapDef.city ? 'Explore Kathmandu, gather supplies and help your neighborhood!' : 'Plan your camp and explore the woods together!' : hunter ? 'Wait for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>
+            <p className="banner">{survival ? voxelMode ? 'Mine blocks, forage for berries and explore your seeded world!' : mapDef.city ? (mapDef.id === 'ghodsuwa_gaun' ? 'Explore Ghodsuwa Gaun, go inside houses and gather supplies!' : 'Explore Kathmandu, gather supplies and help your neighborhood!') : 'Plan your camp and explore the woods together!' : hunter ? 'Wait for survivors to plan outside' : 'Plan together outside! Gate opens when Prep ends'}</p>
           </>
         )}
         {me.status === 'captured' && <p className="banner alert">Captured! Teammates have {me.captureLeft}s to rescue you</p>}

@@ -320,31 +320,73 @@ const ghodsuwaLandmarks: CityLandmark[] = [
   { name: 'Khet Bari', x: -48, z: 42, kind: 'heritage' },
   { name: 'Nadi Kinara', x: 54, z: 48, kind: 'heritage' },
 ];
+const ghodsuwaHouseCenters: [number, number, number, number, 'n' | 's' | 'e' | 'w'][] = [
+  [-22, -16, 10, 8, 's'],
+  [-52, -20, 10, 8, 'e'],
+  [-20, -48, 10, 8, 'e'],
+  [22, -18, 10, 8, 's'],
+  [54, -18, 10, 8, 'w'],
+  [-22, 22, 10, 8, 'n'],
+  [-54, 24, 10, 8, 'n'],
+  [22, 22, 10, 8, 'n'],
+  [54, 24, 10, 8, 'w'],
+  [-84, -22, 10, 8, 'e'],
+  [-84, 22, 10, 8, 'e'],
+  [84, -22, 10, 8, 'w'],
+  [84, 22, 10, 8, 'w'],
+  [-22, -84, 10, 8, 's'],
+  [22, -84, 10, 8, 's'],
+];
 const ghodsuwaCottages: Box[] = [];
-for (const [cx, cz] of [
-  [-24, -18], [-48, -22], [-18, -46], [-52, -52],
-  [22, -20], [52, -18], [26, -50], [56, -52],
-  [-22, 24], [-58, 22], [-26, 58], [-64, 58],
-  [24, 24], [48, 28], [22, 56], [68, 22],
-  [-88, -24], [-88, 24], [88, -24], [88, 24],
-  [-24, -88], [24, -88], [-24, 88], [24, 88],
-]) {
-  const r = chunkRandom(cx, cz, 2080, 0x6a09);
-  const w = 6.5 + r() * 4;
-  const d = 5.5 + r() * 3.5;
-  const h = r() < 0.28 ? 5.8 : 3.4;
-  ghodsuwaCottages.push({ x: cx, z: cz, w, d, h });
+const ghodsuwaIndoorProps: Box[] = [];
+const ghodsuwaCovered: { x: number; z: number; radius: number }[] = [
+  { x: 0, z: 0, radius: 9 },
+  { x: -36, z: -36, radius: 11 },
+  { x: 42, z: -36, radius: 8 },
+];
+for (const [cx, cz, w, d, doorSide] of ghodsuwaHouseCenters) {
+  const x1 = cx - w / 2, x2 = cx + w / 2;
+  const z1 = cz - d / 2, z2 = cz + d / 2;
+  const h = 3.5;
+  const doorHalf = 1.4;
+  // North wall (z = z1)
+  if (doorSide === 'n') {
+    ghodsuwaCottages.push(H(x1, cx - doorHalf, z1, h), H(cx + doorHalf, x2, z1, h));
+  } else {
+    ghodsuwaCottages.push(H(x1, x2, z1, h));
+  }
+  // South wall (z = z2)
+  if (doorSide === 's') {
+    ghodsuwaCottages.push(H(x1, cx - doorHalf, z2, h), H(cx + doorHalf, x2, z2, h));
+  } else {
+    ghodsuwaCottages.push(H(x1, x2, z2, h));
+  }
+  // West wall (x = x1)
+  if (doorSide === 'w') {
+    ghodsuwaCottages.push(V(z1, cz - doorHalf, x1, h), V(cz + doorHalf, z2, x1, h));
+  } else {
+    ghodsuwaCottages.push(V(z1, z2, x1, h));
+  }
+  // East wall (x = x2)
+  if (doorSide === 'e') {
+    ghodsuwaCottages.push(V(z1, cz - doorHalf, x2, h), V(cz + doorHalf, z2, x2, h));
+  } else {
+    ghodsuwaCottages.push(V(z1, z2, x2, h));
+  }
+  // Simple rural bed/table inside a corner of each house
+  ghodsuwaIndoorProps.push(F(cx - w * 0.25, cz - d * 0.2, 2.0, 1.0));
+  ghodsuwaCovered.push({ x: cx, z: cz, radius: Math.max(w, d) * 0.55 });
 }
 const ghodsuwaRoads: Box[] = [
-  { x: 0, z: 0, w: 6, d: 260, h: 0.04 },
-  { x: 0, z: 0, w: 260, d: 6, h: 0.04 },
-  { x: -36, z: -18, w: 6, d: 90, h: 0.04 },
-  { x: 42, z: -18, w: 6, d: 90, h: 0.04 },
-  { x: 0, z: -36, w: 120, d: 6, h: 0.04 },
-  { x: 0, z: 42, w: 120, d: 6, h: 0.04 },
-  { x: 54, z: 42, w: 6, d: 36, h: 0.04 },
-  { x: -96, z: 0, w: 6, d: 180, h: 0.04 },
-  { x: 0, z: -72, w: 220, d: 6, h: 0.04 },
+  { x: 0, z: 0, w: 4.5, d: 240, h: 0.03 },
+  { x: 0, z: 0, w: 240, d: 4.5, h: 0.03 },
+  { x: -36, z: -18, w: 4, d: 86, h: 0.03 },
+  { x: 42, z: -18, w: 4, d: 86, h: 0.03 },
+  { x: 0, z: -36, w: 112, d: 4, h: 0.03 },
+  { x: 0, z: 42, w: 116, d: 4, h: 0.03 },
+  { x: 54, z: 42, w: 4.5, d: 34, h: 0.03 },
+  { x: -96, z: 0, w: 4.5, d: 170, h: 0.03 },
+  { x: 0, z: -72, w: 210, d: 4.5, h: 0.03 },
 ];
 const wildwoodSurvival: SurvivalDef = {
   spawn: { x: 0, z: 10 },
@@ -472,11 +514,12 @@ export const MAPS: Record<MapId, MapDef> = {
   ghodsuwa_gaun: {
     id: 'ghodsuwa_gaun',
     name: 'Ghodsuwa Gaun',
-    info: 'A peaceful rural village with mud-brick cottages, open farms, haat bazaar, village chautara and forest trails.',
+    info: 'A rural village with grassy fields, simple village trails, walk-in mud cottages, haat bazaar and chautara.',
     mode: 'survival',
     bounds: { minX: -140, maxX: 140, minZ: -140, maxZ: 140 },
     walls: ghodsuwaCottages,
     furniture: [
+      ...ghodsuwaIndoorProps,
       F(-36, -32, 2.2, 1.0), F(-32, -36, 1.0, 2.2),
       F(-4, -3, 2.6, 1.0), F(4, 3, 2.6, 1.0),
       F(42, -31, 2.4, 1.2), F(-46, 42, 3.0, 1.2),
@@ -501,7 +544,7 @@ export const MAPS: Record<MapId, MapDef> = {
       market: { x: -36, z: -36 },
       communityBoard: { x: 0, z: 0 },
       floodZones: [{ x: 54, z: 48, radius: 14 }, { x: -48, z: 42, radius: 10 }],
-      coveredPlaces: [{ x: 0, z: 0, radius: 9 }, { x: -36, z: -36, radius: 11 }, { x: 42, z: -36, radius: 8 }],
+      coveredPlaces: ghodsuwaCovered,
     },
     survival: {
       spawn: { x: 0, z: 9 },
@@ -510,8 +553,9 @@ export const MAPS: Record<MapId, MapDef> = {
         { x: 106, z: -80, kind: 'bandit' },
       ],
       resources: [
-        { x: -18, z: -10, kind: 'wood', amount: 3 }, { x: 18, z: -12, kind: 'wood', amount: 3 },
-        { x: -64, z: -14, kind: 'wood', amount: 3 }, { x: 74, z: -14, kind: 'wood', amount: 3 },
+        { x: -21, z: -15, kind: 'wood', amount: 3 }, { x: 23, z: -17, kind: 'wood', amount: 3 },
+        { x: -21, z: 23, kind: 'berries', amount: 3 }, { x: 23, z: 23, kind: 'stone', amount: 2 },
+        { x: -51, z: -19, kind: 'wood', amount: 3 }, { x: 55, z: -17, kind: 'wood', amount: 3 },
         { x: -14, z: 32, kind: 'stone', amount: 2 }, { x: 56, z: 44, kind: 'stone', amount: 3 },
         { x: -72, z: 62, kind: 'stone', amount: 2 }, { x: 82, z: -56, kind: 'stone', amount: 2 },
         { x: -34, z: -26, kind: 'berries', amount: 3 }, { x: -46, z: 48, kind: 'berries', amount: 3 },
