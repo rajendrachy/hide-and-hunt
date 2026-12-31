@@ -74,3 +74,55 @@ export function naturalVoxelBlockAt(seed: number, x: number, y: number, z: numbe
   const cx = Math.floor(x / VOXEL_CHUNK_SIZE), cz = Math.floor(z / VOXEL_CHUNK_SIZE);
   return makeChunk(cx, cz, seed).blocks.get(cellKey(x, y, z)) ?? null;
 }
+
+export type NearestVoxelMaterial = { x: number; y: number; z: number; kind: VoxelBlock; dist: number; depth: number };
+
+export function findNearestVoxelMaterials(
+  seed: number,
+  edits: VoxelEdit[],
+  px: number,
+  py: number,
+  pz: number,
+  radius = 28,
+): Partial<Record<VoxelBlock, NearestVoxelMaterial>> {
+  const editMap = new Map<string, VoxelBlock | 'air'>();
+  for (const [ex, ey, ez, kind] of edits) editMap.set(cellKey(ex, ey, ez), kind);
+  const cx0 = Math.floor((px - radius) / VOXEL_CHUNK_SIZE);
+  const cx1 = Math.floor((px + radius) / VOXEL_CHUNK_SIZE);
+  const cz0 = Math.floor((pz - radius) / VOXEL_CHUNK_SIZE);
+  const cz1 = Math.floor((pz + radius) / VOXEL_CHUNK_SIZE);
+  const wanted: VoxelBlock[] = ['stone', 'wood', 'dirt', 'grass', 'leaves'];
+  const best: Partial<Record<VoxelBlock, NearestVoxelMaterial>> = {};
+  const bestDist = new Map<VoxelBlock, number>();
+  const feetBlock = Math.floor(py) - 1;
+
+  for (let cx = cx0; cx <= cx1; cx++) {
+    for (let cz = cz0; cz <= cz1; cz++) {
+      const chunk = makeChunk(cx, cz, seed);
+      for (const [x, y, z, naturalKind] of chunk.cells) {
+        const d = Math.hypot(x - px, z - pz);
+        if (d > radius) continue;
+        const override = editMap.get(cellKey(x, y, z));
+        const kind = override === undefined ? naturalKind : override;
+        if (kind === 'air') continue;
+        const prev = bestDist.get(kind) ?? Infinity;
+        if (d < prev) {
+          bestDist.set(kind, d);
+          best[kind] = { x, y, z, kind, dist: Math.round(d), depth: feetBlock - y };
+        }
+      }
+    }
+  }
+  for (const [x, y, z, kind] of edits) {
+    if (kind === 'air') continue;
+    if (!wanted.includes(kind)) continue;
+    const d = Math.hypot(x - px, z - pz);
+    if (d > radius) continue;
+    const prev = bestDist.get(kind) ?? Infinity;
+    if (d < prev) {
+      bestDist.set(kind, d);
+      best[kind] = { x, y, z, kind, dist: Math.round(d), depth: feetBlock - y };
+    }
+  }
+  return best;
+}

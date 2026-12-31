@@ -365,6 +365,15 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .map-player-chip.me{background:#2d2312;color:var(--amber);border-color:#f0b35a77}
 .map-player-chip.captured{background:#2d1419;color:#ff8b94;border-color:#ff4d5a66}
 .map-player-chip.dim{opacity:.45}
+.material-guide-chip{
+  display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:4px 9px;
+  border-radius:999px;background:#151926;border:1px solid var(--line);color:var(--text);
+  font-size:11px;font-weight:700;text-transform:capitalize;
+}
+.material-guide-chip i{display:inline-block;width:9px;height:9px;border-radius:2px;flex-shrink:0}
+.material-guide-chip small{color:var(--muted);font-weight:600;text-transform:none}
+.material-guide-chip.active{border-color:var(--amber);background:#2d2312;color:var(--amber)}
+.material-guide-chip.active small{color:#f5d59c}
 .city-map-panel>.mapart{max-height:42vh}
 .city-map-panel>small{color:var(--muted);line-height:1.4}
 .city-map-panel>ul{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:0;padding-left:18px;color:var(--text);font-size:12px}

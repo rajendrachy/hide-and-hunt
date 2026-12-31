@@ -3,7 +3,7 @@ import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
 import { CHARS, HUNTERS, SURVIVAL_CHARS, LINES_BY_LANG, THREAT_BARKS_BY_LANG, CHAT, TIPS, LineId, ThreatBark, charRoleTask, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
 import { MAPS, exitDoor, worldTreesNear } from '../../shared/map';
-import { VOXEL_BLOCKS, voxelDaylight } from '../../shared/voxel';
+import { VOXEL_BLOCKS, VoxelBlock, findNearestVoxelMaterials, voxelDaylight } from '../../shared/voxel';
 import MapArt from './MapArt';
 import { speak } from './voice';
 import { createScene, Controls } from './scene';
@@ -58,6 +58,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const [survivalHudOpen, setSurvivalHudOpen] = useState(false);
   const [voxelHudOpen, setVoxelHudOpen] = useState(false);
   const [voxelTool, setVoxelTool] = useState<'mine' | 'place'>('mine');
+  const [trackedMaterial, setTrackedMaterial] = useState<VoxelBlock>('stone');
   const voxelToolRef = useRef<'mine' | 'place'>('mine'); voxelToolRef.current = voxelTool;
   const voxelHold = useRef<{ pointerId: number; startX: number; startY: number; startedAt: number; raf: number; mode: 'mine' | 'place' } | null>(null);
   const [voxelHoldPct, setVoxelHoldPct] = useState(0);
@@ -214,18 +215,26 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const doKill = () => {
     if (hunter && !me.attackCd && view.phase === 'playing') room.send('action', 'kill');
   };
+  const clientNdc = (clientX?: number, clientY?: number) => {
+    if (typeof clientX !== 'number' || typeof clientY !== 'number' || !canvas.current) return undefined;
+    const rect = canvas.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return undefined;
+    return {
+      x: ((clientX - rect.left) / rect.width) * 2 - 1,
+      y: -((clientY - rect.top) / rect.height) * 2 + 1,
+    };
+  };
+  const canVoxelAction = (action: 'mine' | 'place', clientX?: number, clientY?: number) => {
+    const v = viewRef.current?.voxel;
+    if (!v) return false;
+    if (action === 'place' && (v.inventory[v.selected] ?? 0) <= 0) return false;
+    return !!scene.current?.voxelTarget(action, clientNdc(clientX, clientY));
+  };
   const voxelAction = (action: 'mine' | 'place', clientX?: number, clientY?: number) => {
-    let ndc: { x: number; y: number } | undefined;
-    if (typeof clientX === 'number' && typeof clientY === 'number' && canvas.current) {
-      const rect = canvas.current.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        ndc = {
-          x: ((clientX - rect.left) / rect.width) * 2 - 1,
-          y: -((clientY - rect.top) / rect.height) * 2 + 1,
-        };
-      }
-    }
-    const target = scene.current?.voxelTarget(action, ndc);
+    const v = viewRef.current?.voxel;
+    if (!v) return false;
+    if (action === 'place' && (v.inventory[v.selected] ?? 0) <= 0) return false;
+    const target = scene.current?.voxelTarget(action, clientNdc(clientX, clientY));
     if (!target) return false;
     room.send('voxel', { action, target });
     return true;
@@ -313,18 +322,24 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     setVoxelHoldPos(null);
   };
   useEffect(() => () => cancelVoxelHold(), []);
+  const VOXEL_HOLD_MS = 500;
   const startVoxelHold = (pointerId: number, x: number, y: number) => {
     cancelVoxelHold();
     const mode = voxelToolRef.current;
+    if (!canVoxelAction(mode, x, y)) return;
     const hold = { pointerId, startX: x, startY: y, startedAt: performance.now(), raf: 0, mode };
     voxelHold.current = hold;
     setVoxelHoldPos({ x, y });
     const step = () => {
       if (voxelHold.current !== hold) return;
+      if (!canVoxelAction(mode, hold.startX, hold.startY)) {
+        cancelVoxelHold();
+        return;
+      }
       const elapsed = performance.now() - hold.startedAt;
-      const pct = Math.min(100, (elapsed / 1000) * 100);
+      const pct = Math.min(100, (elapsed / VOXEL_HOLD_MS) * 100);
       setVoxelHoldPct(pct);
-      if (elapsed >= 1000) {
+      if (elapsed >= VOXEL_HOLD_MS) {
         voxelHold.current = null;
         setVoxelHoldPct(0);
         setVoxelHoldPos(null);
@@ -422,6 +437,28 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const availableFloors = Array.from(new Set([1, ...mapDef.decks.map(deck => floorOf(deck.y))])).sort((a, b) => a - b);
   const activeFloorFilter = mapFloor === 'all' || availableFloors.includes(mapFloor) ? mapFloor : 'all';
   const onSelectedFloor = (y?: number) => activeFloorFilter === 'all' || floorOf(y) === activeFloorFilter;
+  const voxelMaterials = voxelState
+    ? findNearestVoxelMaterials(voxelState.seed, voxelState.edits, me.x, me.y, me.z, 30)
+    : {};
+  const voxelColors: Record<VoxelBlock, string> = {
+    stone: '#9aa4b2',
+    wood: '#b07b48',
+    dirt: '#8a5d3b',
+    grass: '#6fd176',
+    leaves: '#44a85d',
+  };
+  const depthText = (depth: number) =>
+    depth > 0 ? `Dig ${depth} down` : depth < 0 ? `${Math.abs(depth)} up` : 'Surface';
+  const arrowForPoint = (x: number, z: number) => {
+    const dx = x - me.x, dz = z - me.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const yaw = ctl.current.yaw;
+    const fwd = (dx * -Math.sin(yaw) + dz * -Math.cos(yaw)) / len;
+    const right = (dx * Math.cos(yaw) + dz * -Math.sin(yaw)) / len;
+    const ang = Math.atan2(right, fwd);
+    const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+    return arrows[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8];
+  };
   const mapVisiblePlayers = view.players
     .filter(p => p.id !== me.id && (hunter || p.role === 'survivor') && (p.pos || p.radarPos))
     .map(p => {
@@ -491,6 +528,28 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         {survival && view.enemies.filter(enemy => enemy.alive).map(enemy => <circle key={enemy.id} cx={enemy.x} cy={enemy.z} r="0.8" fill="#ff4d5a" stroke="#ffe0a6" strokeWidth=".2" />)}
         {survival && view.buildSites.map((site, i) => <rect key={'site' + i} x={site[0] - 0.5} y={site[1] - 0.5} width="1" height="1" fill={site[3] ? '#7ddf8a' : '#52614f'} stroke="#bcefc5" strokeWidth=".15" />)}
         {!hunter && view.materials.map((material, i) => <circle key={'mat' + i} cx={material[0]} cy={material[1]} r="0.35" fill={material[2] === 0 ? '#b9a777' : '#55c6e8'} />)}
+        {voxelMode && (Object.values(voxelMaterials) as NonNullable<typeof voxelMaterials[VoxelBlock]>[]).map(mat => {
+          const isTracked = mat.kind === trackedMaterial;
+          return (
+            <g key={`vm-${mat.kind}`}>
+              <rect
+                x={mat.x - (expanded ? 0.9 : 0.65)}
+                y={mat.z - (expanded ? 0.9 : 0.65)}
+                width={expanded ? 1.8 : 1.3}
+                height={expanded ? 1.8 : 1.3}
+                rx="0.3"
+                fill={voxelColors[mat.kind]}
+                stroke={isTracked ? '#ffd34d' : '#0d0b16'}
+                strokeWidth={isTracked ? '0.45' : '0.25'}
+              />
+              {expanded && (
+                <text x={mat.x + 1.2} y={mat.z + 0.8} fill="#e8eef8" stroke="#0d0b16" strokeWidth=".65" paintOrder="stroke" fontSize="2.3" fontWeight="700">
+                  {mat.kind} {mat.depth > 0 ? `(-${mat.depth})` : ''}
+                </text>
+              )}
+            </g>
+          );
+        })}
         {mapVisiblePlayers.map(({ p, x, z, floor }) => {
           const matchesFloor = !expanded || activeFloorFilter === 'all' || floor === activeFloorFilter;
           const color = p.status === 'captured' ? '#ff4d5a' : '#7ddf8a';
@@ -551,10 +610,18 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       if (me.cityCoins >= 3 || me.survivalInventory.berries > 0 || me.survivalInventory.hide > 0)
         candidates.push({ ...mapDef.city.market, label: 'Asan Bazaar' });
     }
-    let bestD = Infinity;
-    for (const candidate of candidates) {
-      const d = Math.hypot(candidate.x - me.x, candidate.z - me.z);
-      if (d < bestD) { bestD = d; targetPt = candidate; }
+    if (voxelMode) {
+      const tracked = voxelMaterials[trackedMaterial] ?? voxelMaterials.stone ?? voxelMaterials.wood ?? voxelMaterials.dirt;
+      if (tracked) {
+        const labelName = tracked.kind.charAt(0).toUpperCase() + tracked.kind.slice(1);
+        targetPt = { x: tracked.x, z: tracked.z, label: `Mine ${labelName} · ${depthText(tracked.depth)}` };
+      }
+    } else {
+      let bestD = Infinity;
+      for (const candidate of candidates) {
+        const d = Math.hypot(candidate.x - me.x, candidate.z - me.z);
+        if (d < bestD) { bestD = d; targetPt = candidate; }
+      }
     }
   } else if (hunter) {
     mission = view.phase === 'prep' ? 'Wait for survivors to scatter' : view.open ? 'Guard the East Exit!' : 'Track & catch survivors';
@@ -709,7 +776,34 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             {!survival && <span><i style={{ background: '#c837ff' }} />Totem</span>}
             {!survival && <span><i style={{ background: '#4de8ff' }} />Evidence</span>}
             {availableFloors.length > 1 && <span><i style={{ background: '#d4a373' }} />Stairs</span>}
+            {voxelMode && VOXEL_BLOCKS.map(kind => (
+              <span key={`vleg-${kind}`}><i style={{ background: voxelColors[kind] }} />{kind}</span>
+            ))}
           </div>
+          {voxelMode && (
+            <div className="live-map-roster">
+              <strong>Nearest Materials &amp; Dig Depth (tap to point arrow)</strong>
+              <div className="live-map-chips">
+                {VOXEL_BLOCKS.map(kind => {
+                  const mat = voxelMaterials[kind];
+                  if (!mat) return null;
+                  const active = trackedMaterial === kind;
+                  return (
+                    <button
+                      key={`vchip-${kind}`}
+                      type="button"
+                      className={`material-guide-chip${active ? ' active' : ''}`}
+                      onClick={() => setTrackedMaterial(kind)}
+                    >
+                      <i style={{ background: voxelColors[kind] }} />
+                      <b>{arrowForPoint(mat.x, mat.z)} {kind}</b>
+                      <small>{mat.dist}m · {depthText(mat.depth)}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="live-map-roster">
             <strong>Players on Map ({mapVisiblePlayers.length + 1})</strong>
             <div className="live-map-chips">
@@ -987,7 +1081,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             ))}
           </div>
           <small>
-            {voxelTool === 'mine' ? 'Mode: Mine' : 'Mode: Place'} · {showTouch ? 'Hold 1s on screen' : 'Press M or hold 1s on screen'} to {voxelTool} · {showTouch ? 'Tap a block to select' : '1–5 select'}
+            {voxelTool === 'mine' ? 'Mode: Mine' : 'Mode: Place'} · {showTouch ? 'Hold 0.5s on block' : 'Press M or hold 0.5s on block'} to {voxelTool} · {showTouch ? 'Tap a block to select' : '1–5 select'}
             {' · '}
             {[voxelState.tools.pickaxe ? 'Pickaxe' : '', voxelState.tools.axe ? 'Axe' : '', voxelState.tools.shovel ? 'Shovel' : ''].filter(Boolean).join(' · ') || 'Craft tools at the table'}
           </small>
