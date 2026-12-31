@@ -386,7 +386,8 @@ export default function App() {
     const joinId = (targetRoomId ?? code).trim().toUpperCase();
     try {
       const joined = kind === 'quick' ? await client.joinOrCreate('hide', opts)
-        : (kind === 'create' || kind === 'solo') ? await client.create('hide', { ...opts, private: true })
+        : kind === 'create' ? await client.create('hide', { ...opts, private: true })
+        : kind === 'solo' ? await client.create('hide', opts)
         : await client.joinById(joinId, opts);
       attach(joined);
     } catch (e: any) {
