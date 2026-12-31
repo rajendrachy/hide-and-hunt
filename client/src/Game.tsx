@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Room } from 'colyseus.js';
 import type { View } from '../../server/game';
-import { CHARS, HUNTERS, SURVIVAL_CHARS, LINES_BY_LANG, THREAT_BARKS_BY_LANG, CHAT, TIPS, LineId, ThreatBark, charRoleTask, hunterSpotRoastLine, progressLine, promptLine, safeToLeaveLine } from '../../shared/chars';
+import { CHARS, HUNTERS, SURVIVAL_CHARS, LINES_BY_LANG, THREAT_BARKS_BY_LANG, CHAT, TIPS, LineId, ThreatBark, charRoleTask, hunterSpotRoastLine, progressLine, promptLine, safeToLeaveLine, survivorRoastReplyLine } from '../../shared/chars';
 import { MAPS, exitDoor, worldTreesNear } from '../../shared/map';
 import { VOXEL_BLOCKS, VoxelBlock, findNearestVoxelMaterials, voxelDaylight } from '../../shared/voxel';
 import MapArt from './MapArt';
@@ -181,12 +181,24 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     if (set.current.banterMode !== 'roast') return;
     const h = view.players.find(x => x.id === spotted.hunterId);
     const who = HUNTERS.find(x => x.id === h?.hunter) ?? HUNTERS[0];
+    const targetPlayer = view.players.find(x => x.id === spotted.targetId);
+    const targetChar = CHARS.find(c => c.id === targetPlayer?.char) ?? CHARS[0];
     const lang = set.current.lang;
     const text = hunterSpotRoastLine(spotted.targetName, lang, spotted.seq);
+    const reply = survivorRoastReplyLine(who.name, lang, spotted.seq);
     setCaption(`${who.name}: ${text}`);
     if (set.current.voice) speak(text, who.pitch, who.rate, lang);
-    const t = window.setTimeout(() => setCaption(cur => (cur === `${who.name}: ${text}` ? '' : cur)), 3200);
-    return () => window.clearTimeout(t);
+    const replyTimer = window.setTimeout(() => {
+      setCaption(`${spotted.targetName}: ${reply}`);
+      if (set.current.voice) speak(reply, targetChar.pitch, targetChar.rate, lang);
+    }, 1850);
+    const clearTimer = window.setTimeout(() => {
+      setCaption(cur => (cur === `${spotted.targetName}: ${reply}` || cur === `${who.name}: ${text}` ? '' : cur));
+    }, 4500);
+    return () => {
+      window.clearTimeout(replyTimer);
+      window.clearTimeout(clearTimer);
+    };
   }, [view.spotted?.seq]);
   useEffect(() => {
     for (const enemy of view.enemies) {

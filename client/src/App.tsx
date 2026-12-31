@@ -991,16 +991,22 @@ export default function App() {
       <button onClick={backPanel}>Close</button>
     </div></div>}
     {panel === 'profile' && <div className="modal"><div>
-      <button className="back-btn" onClick={backPanel}>← Back</button><h2>{auth?.guest ? (name || 'Guest') : `@${auth?.username}`}</h2>
+      <div className="profile-modal-top">
+        <button className="back-btn" onClick={backPanel}>← Back</button>
+        <button className="danger-btn profile-signout-btn" onClick={logout}>{auth?.guest ? 'Sign In' : 'Sign Out'}</button>
+      </div>
+      <h2>{auth?.guest ? (name || 'Guest') : `@${auth?.username}`}</h2>
       {auth && !auth.guest && <div className="friend-code-card">
         <div><span>Your friend code</span><strong>{social?.friendCode ?? auth.friendCode ?? 'Loading…'}</strong></div>
         <button onClick={copyFriendCode} disabled={!social?.friendCode && !auth.friendCode}>{friendCodeCopied ? 'Copied' : 'Copy code'}</button>
       </div>}
       <p>Level {level} · {xpVal} XP · {xp?.coins ?? 0} coins<br />{xp?.wins ?? 0} wins in {xp?.matches ?? 0} matches ({xp?.matches ? Math.round(((xp?.wins ?? 0) / xp.matches) * 100) : 0}%)</p>
       <div className="xpbar"><i style={{ width: `${levelPct}%` }} /></div>
-      <ul className="roster">{xp?.history?.map(h => <li key={h.at}><span>{h.role} · {h.won ? 'won' : 'lost'}</span><em>+{h.xp} XP</em></li>)}</ul>
-      <button onClick={() => { setShopError(''); openPanel('shop'); }}>Cosmetics Shop</button>
-      <button className="danger-btn" onClick={logout}>{auth?.guest ? 'Create Account / Sign In' : 'Log Out'}</button>
+      <ul className="roster profile-history">{xp?.history?.map(h => <li key={h.at}><span>{h.role} · {h.won ? 'won' : 'lost'}</span><em>+{h.xp} XP</em></li>)}</ul>
+      <div className="split-actions">
+        <button onClick={() => { setShopError(''); openPanel('shop'); }}>Cosmetics Shop</button>
+        <button className="danger-btn" onClick={logout}>{auth?.guest ? 'Create Account / Sign In' : 'Sign Out'}</button>
+      </div>
       <button className="primary" onClick={backPanel}>Close</button></div></div>}
     {panel === 'help' && <div className="modal"><div>
       <button className="back-btn" onClick={backPanel}>← Back</button><h2>How to Play</h2>

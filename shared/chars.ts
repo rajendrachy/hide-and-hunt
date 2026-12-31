@@ -202,6 +202,9 @@ export const hunterSpotRoastLine = (name: string, lang: Lang, idx = 0): string =
       `Gotcha ${who}! Did you really think I wouldn't spot you?`,
       `Hey ${who}, slow down! I just want to say hello!`,
       `Run ${who} run, cardio is good for you!`,
+      `Excuse me ${who}, did you drop your brain behind that wall?`,
+      `Haha ${who}, even my grandma hides better than you!`,
+      `Wait up ${who}, you forgot to pay rent for hiding in my house!`,
     ],
     hi: [
       `अरे ${who}, चप्पल पहन के भाग रहा है क्या? रुक जा!`,
@@ -209,6 +212,9 @@ export const hunterSpotRoastLine = (name: string, lang: Lang, idx = 0): string =
       `पकड़ा गया ${who}! अब तेरा गेम बजने वाला है!`,
       `भाग ${who} भाग, कम से कम चाय तो पी के जा!`,
       `अबे ${who}, इतना धीरे भागेगा तो पकड़ा ही जाएगा!`,
+      `सुन ${who}, मेरे घर में छुपने का किराया कौन देगा?`,
+      `हाहा ${who}, आँखें बंद करने से तू गायब नहीं हो जाता!`,
+      `रुक जा ${who}, सिर्फ़ एक सेल्फ़ी लेनी है तेरे साथ!`,
     ],
     ne: [
       `ओए ${who}, चप्पल लगाएर भागेको हो र? पख त!`,
@@ -216,6 +222,41 @@ export const hunterSpotRoastLine = (name: string, lang: Lang, idx = 0): string =
       `भेटियो ${who}! अब तिम्रो खेल खतम!`,
       `भाग ${who} भाग, चिया त खाएर जाऊ!`,
       `ओए ${who}, यति बिस्तारै भागेर कहाँ पुग्छौ?`,
+      `सुन ${who}, मेरो घरमा लुकेको भाडा कसले तिर्छ?`,
+      `हाहा ${who}, आँखा चिम्लिँदैमा तिमी अदृश्य हुँदैनौ!`,
+      `पख ${who}, तिम्रो साथ एउटा सेल्फी खिच्नु छ!`,
+    ],
+  };
+  const pool = lines[lang] ?? lines.en;
+  return pool[Math.abs(idx) % pool.length];
+};
+
+export const survivorRoastReplyLine = (hunterName: string, lang: Lang, idx = 0): string => {
+  const h = hunterName || 'Hunter';
+  const lines: Record<Lang, string[]> = {
+    en: [
+      `Hey ${h}, catch me if you can, slowpoke!`,
+      `Nice try ${h}, I'm faster than your Wi-Fi!`,
+      `Sorry ${h}, no time to chat, I've got keys to steal!`,
+      `Oops ${h}, you saw nothing! Bye-bye!`,
+      `Come get me ${h}, my cardio is unmatched!`,
+      `Keep dreaming ${h}, you'll need rocket boots for this!`,
+    ],
+    hi: [
+      `अरे ${h}, पहले मुझे पकड़ के तो दिखा, कछुए!`,
+      `हट ${h}, तेरी स्पीड से तेज़ तो मेरी चप्पल चलती है!`,
+      `बाय-बाय ${h}, आज तो मैं तेरे हाथ नहीं आने वाला!`,
+      `सॉरी ${h}, अभी टाइम नहीं है, चाबी ढूंढनी है!`,
+      `आजा ${h}, दम है तो रेस लगा ले!`,
+      `सपने देख ${h}, मैं हवा से भी तेज़ भागता हूँ!`,
+    ],
+    ne: [
+      `ओए ${h}, पहिला मलाई समातेर त देखाऊ, कछुवा!`,
+      `हट ${h}, तिम्रो भन्दा छिटो त मेरो चप्पल चल्छ!`,
+      `बाइ-बाइ ${h}, आज त म हात लाग्दिनँ!`,
+      `सरी ${h}, अहिले फुर्सद छैन, साँचो खोज्नु छ!`,
+      `आऊ ${h}, दम छ भने दौड लगाऊ!`,
+      `सपना देख ${h}, म हावा भन्दा छिटो भाग्छु!`,
     ],
   };
   const pool = lines[lang] ?? lines.en;
