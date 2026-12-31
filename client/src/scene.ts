@@ -178,9 +178,18 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   prepBarrier.visible = !survivalMode;
   staticMesh(walls.map((b, i) => bake(boxGeo(b), map, map.city ? 0.83 + (i % 5) * 0.07 : 1)), texture(...theme.wall, map.city ? 'brick' : map.id === 'forest' ? 'planks' : 'paper'));
   if (map.id === 'ghodsuwa_gaun' && map.city) {
-    const cottageRoofs = map.city.coveredPlaces.slice(3).map(c =>
-      bake(boxGeo({ x: c.x, z: c.z, w: 10.8, d: 8.8, h: 0.42 }).translate(0, 3.5, 0), map, 0.78),
-    );
+    const cottageRoofs: THREE.BufferGeometry[] = [];
+    for (const c of map.city.coveredPlaces.slice(3)) {
+      const hasSecondFloor = map.decks.some(d => Math.hypot(d.x - c.x, d.z - c.z) < 1);
+      if (hasSecondFloor) {
+        cottageRoofs.push(bake(boxGeo({ x: c.x, z: c.z, w: 10.8, d: 8.8, h: 0.38 }).translate(0, 6.7, 0), map, 0.78));
+        for (const px of [-4.8, 4.8]) for (const pz of [-3.8, 3.8]) {
+          cottageRoofs.push(bake(boxGeo({ x: c.x + px, z: c.z + pz, w: 0.3, d: 0.3, h: 3.3 }).translate(0, 3.4, 0), map, 0.78));
+        }
+      } else {
+        cottageRoofs.push(bake(boxGeo({ x: c.x, z: c.z, w: 10.8, d: 8.8, h: 0.42 }).translate(0, 3.5, 0), map, 0.78));
+      }
+    }
     staticMesh(cottageRoofs, texture('#9e7c4c', '#6e5230', 'planks'));
   }
   if (map.city && map.id !== 'ghodsuwa_gaun') {

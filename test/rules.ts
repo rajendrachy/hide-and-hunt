@@ -315,6 +315,13 @@ console.log('maps: passed');
   const afterBuilding = player.health;
   run(g, 1);
   assert.equal(player.health, afterBuilding, 'built flood-safe shelter protects its nearby area');
+  // Verify player can walk inside a house and climb side stairs to 2nd floor on all Survival maps
+  const kmVisitor = { x: -18, z: -11, y: 0, vy: 0 };
+  step(kmVisitor, 0, -1, 6, 1.0, false, g.map);
+  assert.ok(kmVisitor.z < -15 && kmVisitor.z > -22, 'Player can walk inside Kathmandu house');
+  const kmClimber = { x: -10.7, z: -14.8, y: 0, vy: 0 };
+  for (let i = 0; i < 10; i++) step(kmClimber, 0, -1, 5, 0.1, false, g.map);
+  assert.ok(kmClimber.y >= 3.0, `Player climbs Kathmandu stairs to 2nd floor (y=${kmClimber.y})`);
   console.log('Kathmandu Survival: passed');
 }
 
@@ -331,10 +338,13 @@ console.log('maps: passed');
   assert.ok(g.map.city!.landmarks.some(l => l.name === 'Gaun Haat Bazaar'));
   assert.ok(g.map.survival!.resources.length >= 10, 'Ghodsuwa Gaun has rural resources');
   assert.ok(g.map.survival!.animals.length >= 3, 'Ghodsuwa Gaun has rural wildlife');
-  // Verify player can walk inside a rural village house through its doorway
+  // Verify player can walk inside a rural village house through its doorway and climb to 2nd floor
   const visitor = { x: -22, z: -10.5, y: 0, vy: 0 };
   step(visitor, 0, -1, 6, 0.9, false, g.map);
   assert.ok(visitor.z < -13 && visitor.z > -19 && Math.abs(visitor.x - -22) < 1, 'Player can walk inside Ghodsuwa Gaun house');
+  const climber = { x: -15.7, z: -13.2, y: 0, vy: 0 };
+  for (let i = 0; i < 10; i++) step(climber, 0, -1, 5, 0.1, false, g.map);
+  assert.ok(climber.y >= 3.0, `Player climbs Ghodsuwa Gaun stairs to 2nd floor (y=${climber.y})`);
   console.log('Ghodsuwa Gaun Survival: passed');
 }
 for (const mapId of ['wildwood', 'kathmandu'] as const) {

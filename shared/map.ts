@@ -301,7 +301,39 @@ const kathmanduLandmarks: CityLandmark[] = [
   { name: 'New Baneshwor', x: 72, z: 0, kind: 'heritage' },
 ];
 const kathmanduBlocks: Box[] = [];
+const kathmanduWalkInCenters: [number, number, number, number, 'n' | 's' | 'e' | 'w'][] = [
+  [-18, -18, 12, 10, 's'],
+  [18, -18, 12, 10, 's'],
+  [-18, 18, 12, 10, 'n'],
+  [-54, 18, 12, 10, 'n'],
+  [-54, -18, 12, 10, 'e'],
+  [54, -18, 12, 10, 'w'],
+  [-18, -54, 12, 10, 's'],
+  [18, 54, 12, 10, 'n'],
+];
+const kathmanduDecks: Deck[] = [];
+const kathmanduRamps: Ramp[] = [];
+const kathmanduIndoorProps: Box[] = [];
+for (const [cx, cz, w, d, doorSide] of kathmanduWalkInCenters) {
+  const x1 = cx - w / 2, x2 = cx + w / 2;
+  const z1 = cz - d / 2, z2 = cz + d / 2;
+  const h = 3.6;
+  const doorHalf = 1.5;
+  kathmanduBlocks.push(
+    ...(doorSide === 'n' ? [H(x1, cx - doorHalf, z1, h), H(cx + doorHalf, x2, z1, h)] : [H(x1, x2, z1, h)]),
+    ...(doorSide === 's' ? [H(x1, cx - doorHalf, z2, h), H(cx + doorHalf, x2, z2, h)] : [H(x1, x2, z2, h)]),
+    ...(doorSide === 'w' ? [V(z1, cz - doorHalf, x1, h), V(cz + doorHalf, z2, x1, h)] : [V(z1, z2, x1, h)]),
+    ...(doorSide === 'e' ? [V(z1, cz - doorHalf, x2, h), V(cz + doorHalf, z2, x2, h)] : [V(z1, z2, x2, h)]),
+  );
+  kathmanduDecks.push({ x: cx, z: cz, w: w - 0.6, d: d - 0.6, y: 3.4 });
+  // Side staircase outside the east or west wall leading up to the 2nd floor
+  const sx = doorSide === 'e' ? x1 - 1.3 : x2 + 1.3;
+  kathmanduRamps.push({ x1: sx, z1: cz + 3.2, y1: 0, x2: sx, z2: cz - 1.8, y2: 3.4, hw: 1.5 });
+  kathmanduDecks.push({ x: sx, z: cz - 2.3, w: 3.0, d: 2.2, y: 3.4 });
+  kathmanduIndoorProps.push(F(cx - w * 0.25, cz - d * 0.2, 2.0, 1.0));
+}
 for (let x = -162; x <= 162; x += 36) for (let z = -162; z <= 162; z += 36) {
+  if (kathmanduWalkInCenters.some(([wx, wz]) => wx === x && wz === z)) continue;
   const random = chunkRandom(Math.round(x / 36), Math.round(z / 36), 8848, 0x4b544d);
   const width = 25 + random() * 2.5, depth = 25 + random() * 2.5;
   const floors = 2 + Math.floor(random() * 4);
@@ -320,31 +352,33 @@ const ghodsuwaLandmarks: CityLandmark[] = [
   { name: 'Khet Bari', x: -48, z: 42, kind: 'heritage' },
   { name: 'Nadi Kinara', x: 54, z: 48, kind: 'heritage' },
 ];
-const ghodsuwaHouseCenters: [number, number, number, number, 'n' | 's' | 'e' | 'w'][] = [
-  [-22, -16, 10, 8, 's'],
-  [-52, -20, 10, 8, 'e'],
-  [-20, -48, 10, 8, 'e'],
-  [22, -18, 10, 8, 's'],
-  [54, -18, 10, 8, 'w'],
-  [-22, 22, 10, 8, 'n'],
-  [-54, 24, 10, 8, 'n'],
-  [22, 22, 10, 8, 'n'],
-  [54, 24, 10, 8, 'w'],
-  [-84, -22, 10, 8, 'e'],
-  [-84, 22, 10, 8, 'e'],
-  [84, -22, 10, 8, 'w'],
-  [84, 22, 10, 8, 'w'],
-  [-22, -84, 10, 8, 's'],
-  [22, -84, 10, 8, 's'],
+const ghodsuwaHouseCenters: [number, number, number, number, 'n' | 's' | 'e' | 'w', boolean][] = [
+  [-22, -16, 10, 8, 's', true],
+  [-52, -20, 10, 8, 'e', true],
+  [-20, -48, 10, 8, 'e', false],
+  [22, -18, 10, 8, 's', true],
+  [54, -18, 10, 8, 'w', true],
+  [-22, 22, 10, 8, 'n', true],
+  [-54, 24, 10, 8, 'n', false],
+  [22, 22, 10, 8, 'n', true],
+  [54, 24, 10, 8, 'w', false],
+  [-84, -22, 10, 8, 'e', false],
+  [-84, 22, 10, 8, 'e', false],
+  [84, -22, 10, 8, 'w', false],
+  [84, 22, 10, 8, 'w', false],
+  [-22, -84, 10, 8, 's', false],
+  [22, -84, 10, 8, 's', false],
 ];
 const ghodsuwaCottages: Box[] = [];
 const ghodsuwaIndoorProps: Box[] = [];
+const ghodsuwaDecks: Deck[] = [];
+const ghodsuwaRamps: Ramp[] = [];
 const ghodsuwaCovered: { x: number; z: number; radius: number }[] = [
   { x: 0, z: 0, radius: 9 },
   { x: -36, z: -36, radius: 11 },
   { x: 42, z: -36, radius: 8 },
 ];
-for (const [cx, cz, w, d, doorSide] of ghodsuwaHouseCenters) {
+for (const [cx, cz, w, d, doorSide, twoStory] of ghodsuwaHouseCenters) {
   const x1 = cx - w / 2, x2 = cx + w / 2;
   const z1 = cz - d / 2, z2 = cz + d / 2;
   const h = 3.5;
@@ -376,6 +410,13 @@ for (const [cx, cz, w, d, doorSide] of ghodsuwaHouseCenters) {
   // Simple rural bed/table inside a corner of each house
   ghodsuwaIndoorProps.push(F(cx - w * 0.25, cz - d * 0.2, 2.0, 1.0));
   ghodsuwaCovered.push({ x: cx, z: cz, radius: Math.max(w, d) * 0.55 });
+  if (twoStory) {
+    ghodsuwaDecks.push({ x: cx, z: cz, w: w - 0.5, d: d - 0.5, y: 3.4 });
+    // Side staircase outside the house climbing to the 2nd floor
+    const sx = doorSide === 'e' ? x1 - 1.3 : x2 + 1.3;
+    ghodsuwaRamps.push({ x1: sx, z1: cz + 2.8, y1: 0, x2: sx, z2: cz - 1.8, y2: 3.4, hw: 1.5 });
+    ghodsuwaDecks.push({ x: sx, z: cz - 2.2, w: 3.0, d: 2.0, y: 3.4 });
+  }
 }
 const ghodsuwaRoads: Box[] = [
   { x: 0, z: 0, w: 4.5, d: 240, h: 0.03 },
@@ -438,6 +479,16 @@ const makeWildwood = (id: 'wildwood' | 'wildwood_voxel'): MapDef => {
     unbounded: true,
     worldSeed: 8848,
     voxelSandbox,
+    decks: voxelSandbox ? [] : [
+      ...ghostMaps.forest.decks,
+      { x: -17, z: -15, w: 10, d: 8, y: 3.2 },
+      { x: -16.5, z: 14.5, w: 11, d: 9, y: 3.2 },
+    ],
+    ramps: voxelSandbox ? [] : [
+      ...ghostMaps.forest.ramps,
+      { x1: -9.5, z1: -15, y1: 0, x2: -13, z2: -15, y2: 3.2, hw: 1.6 },
+      { x1: -8.5, z1: 14.5, y1: 0, x2: -12, z2: 14.5, y2: 3.2, hw: 1.6 },
+    ],
     survival: voxelSandbox
       ? { ...wildwoodSurvival, resources: wildwoodSurvival.resources.filter(resource => resource.kind === 'berries'), animals: [], enemies: [], buildSites: [] }
       : wildwoodSurvival,
@@ -454,6 +505,7 @@ export const MAPS: Record<MapId, MapDef> = {
     bounds: { minX: -184, maxX: 184, minZ: -184, maxZ: 184 },
     walls: kathmanduBlocks,
     furniture: [
+      ...kathmanduIndoorProps,
       ...[-43, -39, -33, -29].flatMap(x => [F(x, -42, 1.4, 1.1), F(x, -30, 1.4, 1.1)]),
       ...[-44, -38, -32, -26].map(z => F(-42, z, 1.2, 1.4)),
       F(-4, -8, 2.5, 1), F(4, 8, 2.5, 1), F(7, 2, 1, 2.5),
@@ -462,7 +514,7 @@ export const MAPS: Record<MapId, MapDef> = {
     hideSpots: [], keySpawns: [], generators: [], lamps: P([[-72, -40], [-36, -36], [0, 0], [72, -72], [-108, 72], [108, 72], [36, 108], [72, 0]]),
     bells: [], itemSpawns: [], fuseBox: { x: 25, z: -21 }, totem: { x: 14, z: -14.5 }, evidence: { x: 14, z: -14.5 },
     workshop: { station: { x: 0, z: 9 }, materials: [] },
-    decks: [], ramps: [],
+    decks: kathmanduDecks, ramps: kathmanduRamps,
     city: {
       districts: [
         { name: 'Thamel', x: -72, z: -36, radius: 26 },
@@ -528,7 +580,7 @@ export const MAPS: Record<MapId, MapDef> = {
     lamps: P([[0, 0], [-36, -36], [42, -36], [-48, 42], [54, 48], [-88, 0], [88, 0]]),
     bells: [], itemSpawns: [], fuseBox: { x: 25, z: -21 }, totem: { x: 14, z: -14.5 }, evidence: { x: 14, z: -14.5 },
     workshop: { station: { x: 0, z: 9 }, materials: [] },
-    decks: [], ramps: [],
+    decks: ghodsuwaDecks, ramps: ghodsuwaRamps,
     city: {
       districts: [
         { name: 'Chautara Chowk', x: 0, z: 0, radius: 24 },

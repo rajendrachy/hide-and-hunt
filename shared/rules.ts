@@ -53,7 +53,7 @@ export function step(p: Move, mx: number, mz: number, speed: number, dt: number,
     p.y = gY;
   }
   const boxes = [
-    ...(p.y >= 3.0 && !map.city ? [] : map.walls),
+    ...(p.y >= 3.0 && !map.city ? [] : map.walls.filter(b => p.y < b.h - 0.35)),
     ...(p.y >= 3.0 || map.voxelSandbox ? [] : worldTreesNear(p.x, p.z, map)),
     ...(p.y > 0.35 ? [] : map.furniture),
     ...(doorOpen || p.y >= 3.0 || map.mode === 'survival' ? [] : [exitDoor]),

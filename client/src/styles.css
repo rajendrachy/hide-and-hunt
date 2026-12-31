@@ -218,7 +218,7 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .danger{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 110px 36px #b0101ecc}
 .reticle{position:absolute;top:50%;left:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#ffffff88;box-shadow:0 0 4px #000;pointer-events:none}
 
-.hud{position:absolute;top:max(10px,env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:center;align-items:center;pointer-events:none}
+.hud{position:absolute;top:max(10px,env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:center;align-items:flex-start;pointer-events:none;z-index:8}
 .hud-pill{
   display:flex;align-items:center;gap:10px;padding:6px 16px;border-radius:999px;
   background:#110e1ccc;backdrop-filter:blur(8px);border:1px solid var(--line);font-size:13px;
@@ -226,7 +226,7 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .clock{font-size:17px;color:var(--amber);font-variant-numeric:tabular-nums}
 .sep{width:1px;height:14px;background:var(--line)}
 .look-tip{color:var(--muted);font-size:12px}
-.hud-right{position:absolute;right:0;display:flex;gap:6px;pointer-events:auto}
+.hud-right{position:absolute;top:0;right:0;display:flex;gap:6px;pointer-events:auto;z-index:9}
 .menu-btn,.hud-right .small{min-height:36px;padding:6px 14px;background:#110e1ccc;font-size:13px}
 .exit-btn{border-color:#ff4d5a66!important;color:#ff8b94!important;background:#2a1018cc!important}
 .mic-btn.on{border-color:var(--mint)!important;background:#132b1ecc!important;color:var(--mint)!important;box-shadow:0 0 12px #7ddf8a44}
@@ -279,7 +279,7 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .team em{font-style:normal;font-size:10px;text-transform:uppercase;opacity:.8}
 
 .caption{position:absolute;top:16%;left:16px;right:16px;margin:0;text-align:center;font-weight:700;text-shadow:0 2px 6px #000;pointer-events:none}
-.chat{position:absolute;right:12px;top:max(56px,calc(env(safe-area-inset-top) + 46px));display:flex;flex-direction:column;text-align:right;font-size:13px}
+.chat{position:absolute;right:12px;top:max(60px,calc(env(safe-area-inset-top) + 52px));display:flex;flex-direction:column;text-align:right;font-size:13px;z-index:6}
 .chat summary{list-style:none;cursor:pointer;display:inline-block;padding:7px 14px;background:#110e1ccc;border:1px solid var(--line);border-radius:10px}
 .chat button{display:block;margin:4px 0 0 auto;min-height:36px;padding:6px 12px;background:#14111fee}
 
