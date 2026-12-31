@@ -860,7 +860,7 @@ export default function App() {
           </div>
           <p className="sub">{mapCategory === 'ghost'
             ? 'Hide from the hunter, complete objectives and escape.'
-            : 'Choose classic Wildwood, Minecraft Survival, or explore Kathmandu with neighborhoods, markets and community events.'}</p>
+            : 'Choose Wildwood, Minecraft Survival, Kathmandu city, or the rural village Ghodsuwa Gaun.'}</p>
           {mapCategory === 'survival' && (
             <div className="survival-duration-control">
               <label>Survival match length

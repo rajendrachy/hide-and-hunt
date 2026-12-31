@@ -26,7 +26,7 @@ export type CityDef = {
   coveredPlaces: (Pt & { radius: number })[];
 };
 export type GameMode = 'ghost' | 'survival';
-export type MapId = 'mansion' | 'school' | 'forest' | 'carnival' | 'wildwood' | 'wildwood_voxel' | 'kathmandu';
+export type MapId = 'mansion' | 'school' | 'forest' | 'carnival' | 'wildwood' | 'wildwood_voxel' | 'kathmandu' | 'ghodsuwa_gaun';
 export type MapDef = {
   id: MapId; name: string; info: string; walls: Box[]; furniture: Box[]; decks: Deck[]; ramps: Ramp[];
   hideSpots: Pt[]; keySpawns: Pt[]; generators: Pt[]; lamps: Pt[]; bells: Pt[]; itemSpawns: Pt[];
@@ -196,7 +196,7 @@ const multiFloorRamps: Ramp[] = [
   { x1: -11, z1: 0, y1: 10.2, x2: -5.5, z2: 0, y2: 13.6, hw: 1.9 },
 ];
 
-const ghostMaps: Record<Exclude<MapId, 'wildwood' | 'wildwood_voxel' | 'kathmandu'>, MapDef> = {
+const ghostMaps: Record<Exclude<MapId, 'wildwood' | 'wildwood_voxel' | 'kathmandu' | 'ghodsuwa_gaun'>, MapDef> = {
   mansion: {
     id: 'mansion', name: 'Grand 5-Floor Mansion', info: 'Huge 5-story estate with staircases & halls',
     walls: [...outer, ...workshopWalls,
@@ -313,6 +313,39 @@ for (let lane = -5; lane <= 5; lane++) {
   kathmanduRoads.push({ x: offset, z: 0, w: 8, d: 368, h: 0.04 });
   kathmanduRoads.push({ x: 0, z: offset, w: 368, d: 8, h: 0.04 });
 }
+const ghodsuwaLandmarks: CityLandmark[] = [
+  { name: 'Ghodsuwa Chautara', x: 0, z: 0, kind: 'heritage' },
+  { name: 'Gaun Haat Bazaar', x: -36, z: -36, kind: 'market' },
+  { name: 'Shiva Mandir', x: 42, z: -36, kind: 'temple' },
+  { name: 'Khet Bari', x: -48, z: 42, kind: 'heritage' },
+  { name: 'Nadi Kinara', x: 54, z: 48, kind: 'heritage' },
+];
+const ghodsuwaCottages: Box[] = [];
+for (const [cx, cz] of [
+  [-24, -18], [-48, -22], [-18, -46], [-52, -52],
+  [22, -20], [52, -18], [26, -50], [56, -52],
+  [-22, 24], [-58, 22], [-26, 58], [-64, 58],
+  [24, 24], [48, 28], [22, 56], [68, 22],
+  [-88, -24], [-88, 24], [88, -24], [88, 24],
+  [-24, -88], [24, -88], [-24, 88], [24, 88],
+]) {
+  const r = chunkRandom(cx, cz, 2080, 0x6a09);
+  const w = 6.5 + r() * 4;
+  const d = 5.5 + r() * 3.5;
+  const h = r() < 0.28 ? 5.8 : 3.4;
+  ghodsuwaCottages.push({ x: cx, z: cz, w, d, h });
+}
+const ghodsuwaRoads: Box[] = [
+  { x: 0, z: 0, w: 6, d: 260, h: 0.04 },
+  { x: 0, z: 0, w: 260, d: 6, h: 0.04 },
+  { x: -36, z: -18, w: 6, d: 90, h: 0.04 },
+  { x: 42, z: -18, w: 6, d: 90, h: 0.04 },
+  { x: 0, z: -36, w: 120, d: 6, h: 0.04 },
+  { x: 0, z: 42, w: 120, d: 6, h: 0.04 },
+  { x: 54, z: 42, w: 6, d: 36, h: 0.04 },
+  { x: -96, z: 0, w: 6, d: 180, h: 0.04 },
+  { x: 0, z: -72, w: 220, d: 6, h: 0.04 },
+];
 const wildwoodSurvival: SurvivalDef = {
   spawn: { x: 0, z: 10 },
   enemies: [],
@@ -435,6 +468,68 @@ export const MAPS: Record<MapId, MapDef> = {
       ],
     },
     theme: { sky: 0x91b4ca, floor: ['#817e73', '#4b4b45'], wall: ['#ab654b', '#694633'], prop: ['#aa8154', '#654a32'], hide: ['#4d3929', '#241b15'], light: [1, 0.96, 0.84] },
+  },
+  ghodsuwa_gaun: {
+    id: 'ghodsuwa_gaun',
+    name: 'Ghodsuwa Gaun',
+    info: 'A peaceful rural village with mud-brick cottages, open farms, haat bazaar, village chautara and forest trails.',
+    mode: 'survival',
+    bounds: { minX: -140, maxX: 140, minZ: -140, maxZ: 140 },
+    walls: ghodsuwaCottages,
+    furniture: [
+      F(-36, -32, 2.2, 1.0), F(-32, -36, 1.0, 2.2),
+      F(-4, -3, 2.6, 1.0), F(4, 3, 2.6, 1.0),
+      F(42, -31, 2.4, 1.2), F(-46, 42, 3.0, 1.2),
+    ],
+    hideSpots: [], keySpawns: [], generators: [],
+    lamps: P([[0, 0], [-36, -36], [42, -36], [-48, 42], [54, 48], [-88, 0], [88, 0]]),
+    bells: [], itemSpawns: [], fuseBox: { x: 25, z: -21 }, totem: { x: 14, z: -14.5 }, evidence: { x: 14, z: -14.5 },
+    workshop: { station: { x: 0, z: 9 }, materials: [] },
+    decks: [], ramps: [],
+    city: {
+      districts: [
+        { name: 'Chautara Chowk', x: 0, z: 0, radius: 24 },
+        { name: 'Haat Bazaar', x: -36, z: -36, radius: 24 },
+        { name: 'Shiva Mandir', x: 42, z: -36, radius: 24 },
+        { name: 'Khet Bari', x: -48, z: 42, radius: 28 },
+        { name: 'Nadi Kinara', x: 54, z: 48, radius: 26 },
+        { name: 'Jungle Edge', x: -96, z: -72, radius: 28 },
+      ],
+      landmarks: ghodsuwaLandmarks,
+      roads: ghodsuwaRoads,
+      traffic: [],
+      market: { x: -36, z: -36 },
+      communityBoard: { x: 0, z: 0 },
+      floodZones: [{ x: 54, z: 48, radius: 14 }, { x: -48, z: 42, radius: 10 }],
+      coveredPlaces: [{ x: 0, z: 0, radius: 9 }, { x: -36, z: -36, radius: 11 }, { x: 42, z: -36, radius: 8 }],
+    },
+    survival: {
+      spawn: { x: 0, z: 9 },
+      enemies: [
+        { x: -102, z: -76, kind: 'bandit' },
+        { x: 106, z: -80, kind: 'bandit' },
+      ],
+      resources: [
+        { x: -18, z: -10, kind: 'wood', amount: 3 }, { x: 18, z: -12, kind: 'wood', amount: 3 },
+        { x: -64, z: -14, kind: 'wood', amount: 3 }, { x: 74, z: -14, kind: 'wood', amount: 3 },
+        { x: -14, z: 32, kind: 'stone', amount: 2 }, { x: 56, z: 44, kind: 'stone', amount: 3 },
+        { x: -72, z: 62, kind: 'stone', amount: 2 }, { x: 82, z: -56, kind: 'stone', amount: 2 },
+        { x: -34, z: -26, kind: 'berries', amount: 3 }, { x: -46, z: 48, kind: 'berries', amount: 3 },
+        { x: 14, z: 22, kind: 'berries', amount: 2 }, { x: 46, z: -28, kind: 'berries', amount: 2 },
+      ],
+      animals: [
+        { x: -32, z: 26, kind: 'deer' },
+        { x: 38, z: 20, kind: 'deer' },
+        { x: -78, z: 40, kind: 'boar' },
+        { x: 80, z: -36, kind: 'boar' },
+      ],
+      buildSites: [
+        { x: -5, z: 9, kind: 'campfire' },
+        { x: 0, z: 14, kind: 'shelter' },
+        { x: 5, z: 9, kind: 'garden' },
+      ],
+    },
+    theme: { sky: 0x8fc0d6, floor: ['#6a7b47', '#43542d'], wall: ['#b87d52', '#754c2e'], prop: ['#9e7648', '#5e4326'], hide: ['#3d4f28', '#1f2b14'], light: [1, 0.96, 0.82] },
   },
   wildwood: makeWildwood('wildwood'),
   wildwood_voxel: makeWildwood('wildwood_voxel'),

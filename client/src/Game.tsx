@@ -608,7 +608,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     .map(district => ({ district, distance: Math.hypot(me.x - district.x, me.z - district.z) }))
     .sort((a, b) => a.distance - b.distance)[0];
   const currentDistrict = cityDistrict && cityDistrict.distance <= cityDistrict.district.radius
-    ? cityDistrict.district.name : 'Backstreets';
+    ? cityDistrict.district.name : (mapDef.id === 'ghodsuwa_gaun' ? 'Village Fields' : 'Backstreets');
   const keysLeft = Math.max(0, 3 - view.keyCount);
   const gensDone = view.gens.filter(x => x >= 1).length;
   const gensLeft = Math.max(0, 3 - gensDone);
@@ -635,7 +635,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         if (requested.length) candidates.splice(0, candidates.length, ...requested);
       }
       if (me.cityCoins >= 3 || me.survivalInventory.berries > 0 || me.survivalInventory.hide > 0)
-        candidates.push({ ...mapDef.city.market, label: 'Asan Bazaar' });
+        candidates.push({ ...mapDef.city.market, label: mapDef.id === 'ghodsuwa_gaun' ? 'Gaun Haat Bazaar' : 'Asan Bazaar' });
     }
     if (voxelMode) {
       const tracked = voxelMaterials[trackedMaterial] ?? voxelMaterials.stone ?? voxelMaterials.wood ?? voxelMaterials.dirt;
@@ -844,7 +844,9 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
               ))}
             </div>
           </div>
-          {mapDef.city && <small>Stylized map inspired by real Kathmandu landmarks; districts are connected by walkable streets.</small>}
+          {mapDef.city && <small>{mapDef.id === 'ghodsuwa_gaun'
+            ? 'Rural village map with cottages, farms, community chautara and haat bazaar connected by village trails.'
+            : 'Stylized map inspired by real Kathmandu landmarks; districts are connected by walkable streets.'}</small>}
           {mapDef.city && <ul>{mapDef.city.landmarks.map(landmark => <li key={landmark.name}>{landmark.name}</li>)}</ul>}
         </section>
       )}
@@ -867,7 +869,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         </button>
         {tasksOpen && <>
         <div className="mission-card">
-          <span className="m-tag">{survival ? voxelMode ? 'MINECRAFT SURVIVAL' : mapDef.city ? `${currentDistrict.toUpperCase()} · KATHMANDU` : 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
+          <span className="m-tag">{survival ? voxelMode ? 'MINECRAFT SURVIVAL' : mapDef.city ? `${currentDistrict.toUpperCase()} · ${mapDef.id === 'kathmandu' ? 'KATHMANDU' : mapDef.name.toUpperCase()}` : 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
           <strong>{mission}</strong>
           {!hunter && !survival && <span className="m-role">{charRoleTask(view.players.find(p => p.id === me.id)?.char ?? '')}</span>}
           {survival

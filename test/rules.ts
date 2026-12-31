@@ -317,6 +317,22 @@ console.log('maps: passed');
   assert.equal(player.health, afterBuilding, 'built flood-safe shelter protects its nearby area');
   console.log('Kathmandu Survival: passed');
 }
+
+// Rural village Survival map: Ghodsuwa Gaun
+{
+  const g = new Game();
+  const player = g.add('ghodsuwa-solo', 'Villager', 'forager');
+  g.vote(player.id, 'ghodsuwa_gaun');
+  assert.equal(g.start(), true);
+  assert.equal(g.map.id, 'ghodsuwa_gaun');
+  assert.equal(g.map.mode, 'survival');
+  assert.equal(g.list.some(p => p.ai), false, 'Ghodsuwa Gaun Survival does not spawn a ghost hunter');
+  assert.ok(g.map.city!.landmarks.some(l => l.name === 'Ghodsuwa Chautara'));
+  assert.ok(g.map.city!.landmarks.some(l => l.name === 'Gaun Haat Bazaar'));
+  assert.ok(g.map.survival!.resources.length >= 10, 'Ghodsuwa Gaun has rural resources');
+  assert.ok(g.map.survival!.animals.length >= 3, 'Ghodsuwa Gaun has rural wildlife');
+  console.log('Ghodsuwa Gaun Survival: passed');
+}
 for (const mapId of ['wildwood', 'kathmandu'] as const) {
   const game = new Game();
   const player = game.add(`timer-${mapId}`, 'Timer Test', 'runner');
