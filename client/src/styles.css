@@ -414,6 +414,26 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .voxel-touch-actions{position:absolute;z-index:7;right:14px;bottom:max(136px,calc(env(safe-area-inset-bottom) + 136px));display:flex;flex-direction:column;gap:8px;pointer-events:auto}
 .voxel-touch-actions button{min-width:64px;min-height:44px;border:1px solid var(--mint);border-radius:12px;background:#102019e8;color:var(--text);font-weight:800;touch-action:manipulation}
 .voxel-touch-actions button:active{background:var(--mint);color:#102019}
+.voxel-mode-toggle{
+  position:absolute;z-index:8;right:14px;bottom:max(146px,calc(env(safe-area-inset-bottom) + 146px));
+  display:flex;flex-direction:column;align-items:center;gap:1px;min-width:118px;padding:7px 12px;
+  border:2px solid var(--amber);border-radius:12px;background:#171321ed;color:var(--text);
+  font-size:12px;font-weight:800;box-shadow:0 6px 20px #000a;pointer-events:auto;touch-action:manipulation;
+}
+.voxel-mode-toggle.place{border-color:var(--mint);background:#10231aed}
+.voxel-mode-toggle small{font-size:10px;font-weight:600;color:var(--muted)}
+.voxel-hold-indicator{
+  position:fixed;z-index:9;left:50%;top:56%;transform:translate(-50%,-50%);
+  display:flex;flex-direction:column;align-items:center;gap:5px;min-width:140px;padding:8px 12px;
+  border:1px solid var(--amber);border-radius:12px;background:#0d1310e8;color:var(--amber);
+  font-size:12px;font-weight:800;box-shadow:0 6px 22px #000b;pointer-events:none;
+}
+.voxel-hold-indicator.place{border-color:var(--mint);color:var(--mint)}
+.voxel-hold-bar{width:116px;height:7px;border-radius:999px;background:#262138;overflow:hidden}
+.voxel-hold-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--amber),var(--mint))}
+@media(min-width:860px){
+  .voxel-mode-toggle{right:18px;bottom:84px}
+}
 .voxel-game{
   --voxel-surface:rgba(15,29,22,.94);
   --voxel-surface-soft:rgba(23,39,30,.94);

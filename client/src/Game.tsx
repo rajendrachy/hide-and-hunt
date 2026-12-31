@@ -57,6 +57,10 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const [confirmExit, setConfirmExit] = useState(false);
   const [survivalHudOpen, setSurvivalHudOpen] = useState(false);
   const [voxelHudOpen, setVoxelHudOpen] = useState(false);
+  const [voxelTool, setVoxelTool] = useState<'mine' | 'place'>('mine');
+  const voxelToolRef = useRef<'mine' | 'place'>('mine'); voxelToolRef.current = voxelTool;
+  const voxelHold = useRef<{ pointerId: number; startX: number; startY: number; startedAt: number; raf: number; mode: 'mine' | 'place' } | null>(null);
+  const [voxelHoldPct, setVoxelHoldPct] = useState(0);
   const [campTab, setCampTab] = useState<'craft' | 'build'>('craft');
   const lastObjectiveCompletions = useRef(0);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
@@ -279,36 +283,71 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     if (l > 1) { dx /= l; dy /= l; }
     ctl.current.jx = dx; ctl.current.jy = -dy; setKnob({ x: dx * r, y: dy * r });
   };
+  const cancelVoxelHold = () => {
+    if (voxelHold.current) {
+      cancelAnimationFrame(voxelHold.current.raf);
+      voxelHold.current = null;
+    }
+    setVoxelHoldPct(0);
+  };
+  useEffect(() => () => cancelVoxelHold(), []);
+  const startVoxelHold = (pointerId: number, x: number, y: number) => {
+    cancelVoxelHold();
+    const mode = voxelToolRef.current;
+    const hold = { pointerId, startX: x, startY: y, startedAt: performance.now(), raf: 0, mode };
+    voxelHold.current = hold;
+    const step = () => {
+      if (voxelHold.current !== hold) return;
+      const elapsed = performance.now() - hold.startedAt;
+      const pct = Math.min(100, (elapsed / 2000) * 100);
+      setVoxelHoldPct(pct);
+      if (elapsed >= 2000) {
+        voxelHold.current = null;
+        setVoxelHoldPct(0);
+        if (mode === 'mine') tap.current.mine();
+        else tap.current.place();
+        return;
+      }
+      hold.raf = requestAnimationFrame(step);
+    };
+    hold.raf = requestAnimationFrame(step);
+  };
   const pDown = (e: React.PointerEvent) => {
     if (set.current.sound) unlock();
+    const isVoxel = !!viewRef.current?.voxel;
     if (e.pointerType === 'mouse' && !editing) {
       if (document.pointerLockElement === canvas.current) {
-        if (e.button === 0) viewRef.current?.voxel ? tap.current.mine() : tap.current.doKill();
-        if (e.button === 2 && viewRef.current?.voxel) tap.current.place();
-      } else if (!viewRef.current?.voxel) {
+        if (e.button === 0 && !isVoxel) tap.current.doKill();
+      } else if (!isVoxel) {
         try { canvas.current?.requestPointerLock?.(); } catch { /* fallback to drag */ }
-      } else if (e.button === 0) {
-        tap.current.mine();
-      } else if (e.button === 2) {
-        tap.current.place();
       }
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     const stick = e.pointerType !== 'mouse' && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.45;
     pointers.current.set(e.pointerId, { kind: stick ? 'stick' : 'look', x: e.clientX, y: e.clientY });
-    if (stick) moveStick(e.clientX, e.clientY);
+    if (stick) {
+      moveStick(e.clientX, e.clientY);
+    } else if (isVoxel && !editing && (e.pointerType !== 'mouse' || e.button === 0)) {
+      startVoxelHold(e.pointerId, e.clientX, e.clientY);
+    }
   };
   const pMove = (e: React.PointerEvent) => {
     if (document.pointerLockElement === canvas.current) return;
     const p = pointers.current.get(e.pointerId);
     if (!p) return;
     if (p.kind === 'stick') return moveStick(e.clientX, e.clientY);
+    if (voxelHold.current && voxelHold.current.pointerId === e.pointerId) {
+      if (Math.hypot(e.clientX - voxelHold.current.startX, e.clientY - voxelHold.current.startY) > 12) {
+        cancelVoxelHold();
+      }
+    }
     const k = 0.006 * set.current.sens;
     ctl.current.yaw -= (e.clientX - p.x) * k;
     ctl.current.pitch = clamp(ctl.current.pitch - (e.clientY - p.y) * k, -0.9, 0.9);
     p.x = e.clientX; p.y = e.clientY;
   };
   const pUp = (e: React.PointerEvent) => {
+    if (voxelHold.current?.pointerId === e.pointerId) cancelVoxelHold();
     if (pointers.current.get(e.pointerId)?.kind === 'stick') { ctl.current.jx = ctl.current.jy = 0; setKnob({ x: 0, y: 0 }); }
     pointers.current.delete(e.pointerId);
   };
@@ -922,7 +961,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             ))}
           </div>
           <small>
-            {showTouch ? 'Use Mine and Place buttons. Tap a block to select it.' : 'Left-click mine · Right-click place · 1–5 select'}
+            {voxelTool === 'mine' ? 'Mode: Mine' : 'Mode: Place'} · Press &amp; hold 2s on screen to {voxelTool} · {showTouch ? 'Tap a block to select' : '1–5 select'}
             {' · '}
             {[voxelState.tools.pickaxe ? 'Pickaxe' : '', voxelState.tools.axe ? 'Axe' : '', voxelState.tools.shovel ? 'Shovel' : ''].filter(Boolean).join(' · ') || 'Craft tools at the table'}
           </small>
@@ -931,13 +970,28 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         </>
       )}
 
+      {voxelMode && !spectator && (
+        <button
+          type="button"
+          className={`voxel-mode-toggle ${voxelTool}`}
+          aria-pressed={voxelTool === 'place'}
+          onPointerDown={e => e.stopPropagation()}
+          onClick={() => { cancelVoxelHold(); setVoxelTool(t => (t === 'mine' ? 'place' : 'mine')); }}
+        >
+          <span>{voxelTool === 'mine' ? '⛏️ Mine Mode' : '🧱 Place Mode'}</span>
+          <small>Tap to switch</small>
+        </button>
+      )}
+      {voxelMode && voxelHoldPct > 0 && (
+        <div className={`voxel-hold-indicator ${voxelTool}`} aria-live="polite">
+          <span>{voxelTool === 'mine' ? 'Mining…' : 'Placing…'}</span>
+          <div className="voxel-hold-bar"><i style={{ width: `${Math.round(voxelHoldPct)}%` }} /></div>
+        </div>
+      )}
+
       {!spectator && showTouch && <>
         <div className={`stamina ${me.tired ? 'tired' : ''}`}><i style={{ width: `${me.stamina}%` }} /></div>
         <div className="stick" style={{ width: settings.stick, height: settings.stick }}><b style={{ transform: `translate(${knob.x}px,${knob.y}px)` }} /></div>
-        {voxelMode && <div className="voxel-touch-actions">
-          <button onPointerDown={e => { e.stopPropagation(); tap.current.mine(); }}>Mine</button>
-          <button onPointerDown={e => { e.stopPropagation(); tap.current.place(); }}>Place</button>
-        </div>}
         {button('use', hunter ? (me.attackCd ? 'Wait' : 'KILL') : me.status === 'hidden' ? 'Leave' : survival ? me.prompt.toLowerCase().includes('bandit') ? 'Attack' : 'Interact' : me.prompt.startsWith('Hold to ') ? 'HOLD' : 'Use / Hide', () => { if (hunter) tap.current.doKill(); else ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
         {button('sprint', 'Run Fast', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
         {button('jump', 'Jump', () => tap.current.jump())}
