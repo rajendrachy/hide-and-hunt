@@ -6,7 +6,7 @@ import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { HideRoom } from './room';
 import {
-  initDb, getProfile, registerAccount, loginAccount, getAccountByToken, getAccountByUid, updateCosmetic,
+  initDb, getProfile, registerAccount, loginAccount, getAccountByToken, getAccountByUid, deleteAccount, updateCosmetic,
   touchPresence, getSocialSnapshot, sendFriendRequest, respondFriendRequest, removeFriend,
   getFriendMessages, sendFriendMessage,
 } from './db';
@@ -15,6 +15,19 @@ const app = express();
 app.use(express.json({ limit: '16kb' }));
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 app.get('/health', (_q, r) => { r.send('ok'); });
+app.get('/.well-known/assetlinks.json', (q, r, next) => {
+  const pkg = process.env.ANDROID_PACKAGE_NAME?.trim();
+  const sha = process.env.ASSETLINKS_SHA256?.trim();
+  if (!pkg || !sha) return next();
+  r.type('application/json').json([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: pkg,
+      sha256_cert_fingerprints: sha.split(',').map(s => s.trim()).filter(Boolean),
+    },
+  }]);
+});
 app.get('/api/active-players', async (_q, r) => {
   try {
     const listings = await matchMaker.query({ name: 'hide' });
@@ -208,6 +221,15 @@ app.get('/api/auth/me', async (q, r) => {
     const acc = await getAccountByToken(token);
     if (!acc) return r.status(401).json({ error: 'Unauthorized' });
     r.json(acc);
+  } catch { r.status(500).json({ error: 'Server error' }); }
+});
+app.delete('/api/auth/account', async (q, r) => {
+  try {
+    const token = String(q.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    const acc = await getAccountByToken(token);
+    if (!acc) return r.status(401).json({ error: 'Unauthorized' });
+    await deleteAccount(acc.uid);
+    r.json({ ok: true });
   } catch { r.status(500).json({ error: 'Server error' }); }
 });
 app.use(express.static(dist, { setHeaders: (r, f) => { if (/sw\.js$|\.html$/.test(f)) r.setHeader('Cache-Control', 'no-cache'); } }));

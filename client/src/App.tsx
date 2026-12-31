@@ -92,6 +92,7 @@ export default function App() {
   const [activeData, setActiveData] = useState<ActivePlayersResponse>({ totalActivePlayers: 0, rooms: [] });
   const [activeError, setActiveError] = useState('');
   const [activeLoading, setActiveLoading] = useState(false);
+  const [confirmDeleteAcc, setConfirmDeleteAcc] = useState(false);
   const activeUid = auth?.uid ?? uid;
 
   useEffect(() => { const c = new URLSearchParams(location.search).get('room'); if (c) setCode(c.toUpperCase().slice(0, 5)); }, []);
@@ -213,7 +214,24 @@ export default function App() {
     saveAuth(g); setAuth(g); setAuthErr('');
   };
   const logout = () => {
+    setConfirmDeleteAcc(false);
     saveAuth(null); setAuth(null); clearPanels(); setXp(null);
+  };
+  const deleteMyAccount = async () => {
+    if (!auth?.token || auth.guest || busy) return;
+    setBusy(true); setError('');
+    try {
+      const res = await fetch(`${apiBase}/api/auth/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${auth.token}` },
+      });
+      if (!res.ok) throw new Error('Could not delete account.');
+      logout();
+    } catch {
+      setError('Could not delete account right now.');
+    } finally {
+      setBusy(false);
+    }
   };
   async function socialRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     if (!auth?.token || auth.guest) throw new Error('Sign in with an account to use friends and chat.');
@@ -706,6 +724,7 @@ export default function App() {
           </div>
           <div className="nav-foot">
             <button onClick={() => openPanel('help')}>How to play &amp; Controls</button>
+            <a className="privacy-link" href="/privacy.html" target="_blank" rel="noreferrer">Privacy Policy</a>
             {!standalone && !isMobile && <button onClick={triggerInstall}>Install App</button>}
           </div>
           {!standalone && isMobile && (
@@ -1007,6 +1026,18 @@ export default function App() {
         <button onClick={() => { setShopError(''); openPanel('shop'); }}>Cosmetics Shop</button>
         <button className="danger-btn" onClick={logout}>{auth?.guest ? 'Create Account / Sign In' : 'Sign Out'}</button>
       </div>
+      {auth && !auth.guest && (
+        confirmDeleteAcc ? (
+          <div className="split-actions">
+            <button onClick={() => setConfirmDeleteAcc(false)} disabled={busy}>Keep Account</button>
+            <button className="danger-btn" onClick={() => void deleteMyAccount()} disabled={busy}>
+              {busy ? 'Deleting…' : 'Confirm Delete'}
+            </button>
+          </div>
+        ) : (
+          <button className="ghost-btn danger-btn" onClick={() => setConfirmDeleteAcc(true)}>Delete Account</button>
+        )
+      )}
       <button className="primary" onClick={backPanel}>Close</button></div></div>}
     {panel === 'help' && <div className="modal"><div>
       <button className="back-btn" onClick={backPanel}>← Back</button><h2>How to Play</h2>

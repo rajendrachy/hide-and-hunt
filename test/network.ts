@@ -157,6 +157,14 @@ try {
   const back = watch(await client.reconnect(token)); await wait(400);
   assert.equal(back.sessionId, id);
   assert.ok(Math.abs(views.get(back).me.z - after) < 0.2, 'position preserved');
+
+  // Privacy policy, assetlinks, and Play Store account deletion flow
+  const privacy = await fetch(`${base}/privacy.html`);
+  assert.equal(privacy.status, 200);
+  const delAcc = await fetch(`${base}/api/auth/account`, { method: 'DELETE', headers: friendHeaders });
+  assert.equal(delAcc.status, 200);
+  const afterDelMe = await fetch(`${base}/api/auth/me`, { headers: friendHeaders });
+  assert.equal(afterDelMe.status, 401, 'deleted account token is rejected');
   console.log('network: all passed (10 clients)');
 } finally {
   if (server.pid) {

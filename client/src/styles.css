@@ -75,7 +75,9 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .row input{flex:1;min-width:0;text-transform:uppercase;text-align:center;letter-spacing:.15em;font-weight:700}
 .nav-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .nav-grid button{padding:8px 4px;font-size:13px}
-.nav-foot{display:flex;gap:8px}.nav-foot button{flex:1;font-size:13px;min-height:38px;padding:7px 10px}
+.nav-foot{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.nav-foot button{flex:1;font-size:13px;min-height:38px;padding:7px 10px}
+.privacy-link{font-size:12px;color:var(--muted);text-decoration:none;padding:6px 8px}
+.privacy-link:hover{color:var(--amber);text-decoration:underline}
 .install-hero{
   width:100%;padding:12px 16px;min-height:68px;border-radius:14px;
   background:linear-gradient(135deg,#2a1936,#1c1229);

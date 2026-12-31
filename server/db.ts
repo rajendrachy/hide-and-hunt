@@ -250,6 +250,34 @@ export async function getAccountByUid(uid: string): Promise<boolean> {
   return r.rows.length > 0;
 }
 
+export async function deleteAccount(uid: string): Promise<boolean> {
+  if (!uid) return false;
+  let deleted = false;
+  if (!pool && mongoAccounts) {
+    const res = await mongoAccounts.deleteOne({ uid });
+    deleted = res.deletedCount > 0;
+  }
+  if (!pool) {
+    for (const [key, acc] of memAccounts.entries()) {
+      if (acc.uid === uid) { memAccounts.delete(key); deleted = true; }
+    }
+    mem.delete(uid);
+    memPresence.delete(uid);
+    for (const key of [...memFriends]) if (key.includes(uid)) memFriends.delete(key);
+    for (const [id, req] of [...memRequests.entries()]) if (req.senderUid === uid || req.receiverUid === uid) memRequests.delete(id);
+    for (let i = memMessages.length - 1; i >= 0; i--) {
+      if (memMessages[i].fromUid === uid || memMessages[i].toUid === uid) memMessages.splice(i, 1);
+    }
+    return deleted;
+  }
+  await pool.query('DELETE FROM friend_messages WHERE from_uid=$1 OR to_uid=$1', [uid]);
+  await pool.query('DELETE FROM friend_requests WHERE from_uid=$1 OR to_uid=$1', [uid]);
+  await pool.query('DELETE FROM friendships WHERE uid_a=$1 OR uid_b=$1', [uid]);
+  await pool.query('DELETE FROM profiles WHERE id=$1', [uid]);
+  const res = await pool.query('DELETE FROM accounts WHERE uid=$1', [uid]);
+  return (res.rowCount ?? 0) > 0;
+}
+
 const newFriendCode = () => Array.from(crypto.randomBytes(8), byte => FRIEND_CODE_ALPHABET[byte & 31]).join('');
 const friendKey = (a: string, b: string) => [a, b].sort().join(':');
 const canonicalPair = (a: string, b: string) => [a, b].sort() as [string, string];
