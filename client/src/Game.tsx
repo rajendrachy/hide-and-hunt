@@ -299,13 +299,18 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     const step = () => {
       if (voxelHold.current !== hold) return;
       const elapsed = performance.now() - hold.startedAt;
-      const pct = Math.min(100, (elapsed / 2000) * 100);
+      const pct = Math.min(100, (elapsed / 1000) * 100);
       setVoxelHoldPct(pct);
-      if (elapsed >= 2000) {
+      if (elapsed >= 1000) {
         voxelHold.current = null;
         setVoxelHoldPct(0);
-        if (mode === 'mine') tap.current.mine();
-        else tap.current.place();
+        if (mode === 'mine') {
+          cue('mine', set.current.sound);
+          tap.current.mine();
+        } else {
+          cue('place', set.current.sound);
+          tap.current.place();
+        }
         return;
       }
       hold.raf = requestAnimationFrame(step);
@@ -961,7 +966,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             ))}
           </div>
           <small>
-            {voxelTool === 'mine' ? 'Mode: Mine' : 'Mode: Place'} · Press &amp; hold 2s on screen to {voxelTool} · {showTouch ? 'Tap a block to select' : '1–5 select'}
+            {voxelTool === 'mine' ? 'Mode: Mine' : 'Mode: Place'} · Press &amp; hold 1s on screen to {voxelTool} · {showTouch ? 'Tap a block to select' : '1–5 select'}
             {' · '}
             {[voxelState.tools.pickaxe ? 'Pickaxe' : '', voxelState.tools.axe ? 'Axe' : '', voxelState.tools.shovel ? 'Shovel' : ''].filter(Boolean).join(' · ') || 'Craft tools at the table'}
           </small>

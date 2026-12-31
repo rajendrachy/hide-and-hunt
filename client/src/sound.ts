@@ -165,7 +165,7 @@ function tone(freq: number, dur: number, vol: number, type: OscillatorType = 'si
   g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.05);
 }
-export function cue(kind: 'jump' | 'ability' | 'survival-jump' | 'survival-ability' | 'trap' | 'flare' | 'safe', enabled: boolean) {
+export function cue(kind: 'jump' | 'ability' | 'survival-jump' | 'survival-ability' | 'trap' | 'flare' | 'safe' | 'mine' | 'place', enabled: boolean) {
   if (!enabled) return;
   unlock();
   if (kind === 'jump') tone(190, 0.12, 0.14, 'sine', 0, 320);
@@ -175,6 +175,15 @@ export function cue(kind: 'jump' | 'ability' | 'survival-jump' | 'survival-abili
   if (kind === 'trap') tone(180, 0.09, 0.18, 'square', 0, 95);
   if (kind === 'flare') [880, 1480, 1980].forEach((f, i) => tone(f, 0.25, 0.22, 'triangle', i * 0.04, f * 0.6));
   if (kind === 'safe') [523, 659, 784].forEach((f, i) => tone(f, 0.28, 0.18, 'sine', i * 0.09));
+  if (kind === 'mine') {
+    tone(190, 0.07, 0.18, 'square', 0, 82);
+    tone(320, 0.08, 0.12, 'triangle', 0.04, 140);
+    tone(110, 0.11, 0.16, 'sine', 0.06, 58);
+  }
+  if (kind === 'place') {
+    tone(150, 0.08, 0.2, 'triangle', 0, 96);
+    tone(290, 0.09, 0.14, 'sine', 0.025, 220);
+  }
 }
 
 export function createSound(on: () => boolean) {
