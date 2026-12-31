@@ -56,7 +56,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const [showMap, setShowMap] = useState(false);
   const [mapFloor, setMapFloor] = useState<number | 'all'>('all');
   const [confirmExit, setConfirmExit] = useState(false);
-  const [survivalHudOpen, setSurvivalHudOpen] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(false);
   const [voxelHudOpen, setVoxelHudOpen] = useState(false);
   const [voxelTool, setVoxelTool] = useState<'mine' | 'place'>('mine');
   const [trackedMaterial, setTrackedMaterial] = useState<VoxelBlock>('stone');
@@ -837,13 +837,23 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         </section>
       )}
 
-      <aside className={`hud-left ${survival && compactLayout ? `survival-mobile-hud${survivalHudOpen ? ' open' : ''}` : ''}`}>
-        {survival && compactLayout && (
-          <button className="survival-hud-toggle" aria-expanded={survivalHudOpen} onClick={() => setSurvivalHudOpen(open => !open)}>
-            {survivalHudOpen ? 'Close Survival Info' : `Status · Health ${me.health}% · Hunger ${me.hunger}%`}
-          </button>
-        )}
-        {(!survival || desktop || survivalHudOpen) && <>
+      <aside className={`hud-left ${survival && compactLayout ? `survival-mobile-hud${tasksOpen ? ' open' : ''}` : ''}`}>
+        <button
+          type="button"
+          className={`tasks-toggle-btn${tasksOpen ? ' open' : ''}`}
+          aria-expanded={tasksOpen}
+          onPointerDown={e => e.stopPropagation()}
+          onClick={e => { e.currentTarget.blur(); setTasksOpen(open => !open); }}
+        >
+          {tasksOpen
+            ? '✕ Hide Tasks'
+            : survival
+              ? `📋 Tasks · ❤️ ${me.health}% · Hunger ${me.hunger}%`
+              : hunter
+                ? '📋 Hunter Tasks'
+                : `📋 Tasks · ${view.workPct}%`}
+        </button>
+        {tasksOpen && <>
         <div className="mission-card">
           <span className="m-tag">{survival ? voxelMode ? 'MINECRAFT SURVIVAL' : mapDef.city ? `${currentDistrict.toUpperCase()} · KATHMANDU` : 'WILDWOOD · SURVIVAL' : hunter ? 'HUNTER GOAL' : `${(CHARS.find(c => c.id === view.players.find(p => p.id === me.id)?.char)?.role ?? 'SURVIVOR').toUpperCase()} · ${view.workPct}% DONE`}</span>
           <strong>{mission}</strong>
