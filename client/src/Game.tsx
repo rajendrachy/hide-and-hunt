@@ -263,7 +263,15 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         if (e.code === 'KeyT') tap.current.setTrap();
         if (e.code === 'KeyF') tap.current.popFlare();
         if (e.code === 'KeyK') tap.current.doKill();
-        if (e.code === 'KeyM') setShowMap(open => !open);
+        if (e.code === 'KeyM') {
+          if (viewRef.current?.voxel) {
+            const mode = voxelToolRef.current;
+            const ok = mode === 'mine' ? tap.current.mine() : tap.current.place();
+            if (ok) cue(mode, set.current.sound);
+          } else {
+            setShowMap(open => !open);
+          }
+        }
       }
     };
     const lockChange = () => setLocked(document.pointerLockElement === canvas.current);
@@ -979,7 +987,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             ))}
           </div>
           <small>
-            {voxelTool === 'mine' ? 'Mode: Mine' : 'Mode: Place'} · Press &amp; hold 1s on screen to {voxelTool} · {showTouch ? 'Tap a block to select' : '1–5 select'}
+            {voxelTool === 'mine' ? 'Mode: Mine' : 'Mode: Place'} · {showTouch ? 'Hold 1s on screen' : 'Press M or hold 1s on screen'} to {voxelTool} · {showTouch ? 'Tap a block to select' : '1–5 select'}
             {' · '}
             {[voxelState.tools.pickaxe ? 'Pickaxe' : '', voxelState.tools.axe ? 'Axe' : '', voxelState.tools.shovel ? 'Shovel' : ''].filter(Boolean).join(' · ') || 'Craft tools at the table'}
           </small>
