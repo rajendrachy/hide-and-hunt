@@ -115,6 +115,22 @@ export default function App() {
   }, [room, activeUid]);
   useEffect(() => { if (view?.phase && view.phase !== 'results') setError(''); }, [view?.phase]);
   useEffect(() => {
+    if (!room) return;
+    const keepAlive = window.setInterval(() => {
+      try { room.send('ping', Date.now()); } catch { /* ignore */ }
+    }, 15_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        try { room.send('ping', Date.now()); } catch { /* ignore */ }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(keepAlive);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [room]);
+  useEffect(() => {
     if (!view || !rtc.current) return;
     rtc.current.syncPeers(view.players.filter(p => !p.ai && p.connected).map(p => p.id));
   }, [view]);
@@ -141,21 +157,22 @@ export default function App() {
       const phase = viewRef.current?.phase;
       if (code === 1000 || code === 4000) return reset(code === 4000 ? 'Removed from room.' : '');
       if (!phase || phase === 'lobby' || phase === 'results') return reset('Disconnected from room.');
-      setLost(true);
       const token = r.reconnectionToken;
-      for (let i = 0; i < 4; i++) {
-        if (i > 0) await new Promise(res => setTimeout(res, 1500));
-        if (leaving.current) return;
+      const startedAt = Date.now();
+      for (let i = 0; Date.now() - startedAt < 300_000; i++) {
+        if (i === 1) setLost(true);
+        if (i > 0) await new Promise(res => setTimeout(res, i < 5 ? 1500 : 3000));
+        if (leaving.current || activeRoom.current !== r) return;
         try {
           return attach(await client.reconnect(token));
         } catch (err: any) {
           const msg = String(err?.message ?? '').toLowerCase();
           if (msg.includes('not found') || msg.includes('expired') || msg.includes('invalid') || err?.code === 4212) {
-            return reset('Match ended or session expired.');
+            return reset('Match ended or inactive for over 5 minutes.');
           }
         }
       }
-      reset('Connection lost. You were removed from the match.');
+      reset('Connection lost after 5 minutes of inactivity.');
     });
   }
   function reset(message = '') {
@@ -1121,6 +1138,6 @@ export default function App() {
         </div>
       </div>
     )}
-    {lost && <div className="modal"><div><h2>Reconnecting…</h2><p>Your place is held for a short time.</p><button onClick={leave}>Leave</button></div></div>}
+    {lost && <div className="modal"><div><h2>Reconnecting…</h2><p>Your place is held for up to 5 minutes.</p><button onClick={leave}>Leave</button></div></div>}
   </>;
 }

@@ -5,7 +5,7 @@ export const R = 0.4;
 export const CFG = {
   prep: 60, survivalPrep: 10, match: 480, survivalMatch: 1800, results: 20, capture: 45, rescue: 4, repair: 14,
   keysNeeded: 3, walk: 3.9, sprint: 6.6, hunterWalk: 3.8, hunterSprint: 5.4,
-  maxPlayers: 10, reconnect: 40, maxTraps: 3,
+  maxPlayers: 10, reconnect: 300, maxTraps: 3,
   blackout: 8, frenzy: 60, frenzyBoost: 0.5,
   rescueInvuln: 2.0, rescueHaste: 0.8, catchChance: 1.0, maxHits: 6,
 };
