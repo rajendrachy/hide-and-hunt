@@ -61,6 +61,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const voxelToolRef = useRef<'mine' | 'place'>('mine'); voxelToolRef.current = voxelTool;
   const voxelHold = useRef<{ pointerId: number; startX: number; startY: number; startedAt: number; raf: number; mode: 'mine' | 'place' } | null>(null);
   const [voxelHoldPct, setVoxelHoldPct] = useState(0);
+  const [voxelHoldPos, setVoxelHoldPos] = useState<{ x: number; y: number } | null>(null);
   const [campTab, setCampTab] = useState<'craft' | 'build'>('craft');
   const lastObjectiveCompletions = useRef(0);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 3500); return () => clearTimeout(t); }, []);
@@ -213,13 +214,25 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const doKill = () => {
     if (hunter && !me.attackCd && view.phase === 'playing') room.send('action', 'kill');
   };
-  const voxelAction = (action: 'mine' | 'place') => {
-    const target = scene.current?.voxelTarget(action);
-    if (target) room.send('voxel', { action, target });
+  const voxelAction = (action: 'mine' | 'place', clientX?: number, clientY?: number) => {
+    let ndc: { x: number; y: number } | undefined;
+    if (typeof clientX === 'number' && typeof clientY === 'number' && canvas.current) {
+      const rect = canvas.current.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        ndc = {
+          x: ((clientX - rect.left) / rect.width) * 2 - 1,
+          y: -((clientY - rect.top) / rect.height) * 2 + 1,
+        };
+      }
+    }
+    const target = scene.current?.voxelTarget(action, ndc);
+    if (!target) return false;
+    room.send('voxel', { action, target });
+    return true;
   };
   const selectVoxel = (kind: typeof VOXEL_BLOCKS[number]) => room.send('voxelSelect', kind);
-  const tap = useRef({ jump, useAbility, setTrap, popFlare, doKill, mine: () => voxelAction('mine'), place: () => voxelAction('place') });
-  tap.current = { jump, useAbility, setTrap, popFlare, doKill, mine: () => voxelAction('mine'), place: () => voxelAction('place') };
+  const tap = useRef({ jump, useAbility, setTrap, popFlare, doKill, mine: (x?: number, y?: number) => voxelAction('mine', x, y), place: (x?: number, y?: number) => voxelAction('place', x, y) });
+  tap.current = { jump, useAbility, setTrap, popFlare, doKill, mine: (x?: number, y?: number) => voxelAction('mine', x, y), place: (x?: number, y?: number) => voxelAction('place', x, y) };
 
   useEffect(() => {
     scene.current = createScene(canvas.current!, ctl.current, () => viewRef.current,
@@ -289,6 +302,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       voxelHold.current = null;
     }
     setVoxelHoldPct(0);
+    setVoxelHoldPos(null);
   };
   useEffect(() => () => cancelVoxelHold(), []);
   const startVoxelHold = (pointerId: number, x: number, y: number) => {
@@ -296,6 +310,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     const mode = voxelToolRef.current;
     const hold = { pointerId, startX: x, startY: y, startedAt: performance.now(), raf: 0, mode };
     voxelHold.current = hold;
+    setVoxelHoldPos({ x, y });
     const step = () => {
       if (voxelHold.current !== hold) return;
       const elapsed = performance.now() - hold.startedAt;
@@ -304,13 +319,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       if (elapsed >= 1000) {
         voxelHold.current = null;
         setVoxelHoldPct(0);
-        if (mode === 'mine') {
-          cue('mine', set.current.sound);
-          tap.current.mine();
-        } else {
-          cue('place', set.current.sound);
-          tap.current.place();
-        }
+        setVoxelHoldPos(null);
+        const ok = mode === 'mine'
+          ? tap.current.mine(hold.startX, hold.startY)
+          : tap.current.place(hold.startX, hold.startY);
+        if (ok) cue(mode, set.current.sound);
         return;
       }
       hold.raf = requestAnimationFrame(step);
@@ -988,7 +1001,11 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         </button>
       )}
       {voxelMode && voxelHoldPct > 0 && (
-        <div className={`voxel-hold-indicator ${voxelTool}`} aria-live="polite">
+        <div
+          className={`voxel-hold-indicator ${voxelTool}`}
+          style={voxelHoldPos ? { left: `${voxelHoldPos.x}px`, top: `${Math.max(64, voxelHoldPos.y - 34)}px` } : undefined}
+          aria-live="polite"
+        >
           <span>{voxelTool === 'mine' ? 'Mining…' : 'Placing…'}</span>
           <div className="voxel-hold-bar"><i style={{ width: `${Math.round(voxelHoldPct)}%` }} /></div>
         </div>

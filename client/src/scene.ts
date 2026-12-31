@@ -513,10 +513,10 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       mesh.boundingSphere = null;
     }
   };
-  const getVoxelTarget = (action: 'mine' | 'place') => {
+  const getVoxelTarget = (action: 'mine' | 'place', ndc?: { x: number; y: number }) => {
     if (!voxelMode) return null;
-    voxelRaycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-    voxelRaycaster.far = 6;
+    voxelRaycaster.setFromCamera(new THREE.Vector2(ndc?.x ?? 0, ndc?.y ?? 0), camera);
+    voxelRaycaster.far = 11;
     const hit = voxelRaycaster.intersectObjects(Array.from(voxelMeshes.values()), false).find(item => item.instanceId !== undefined);
     if (!hit || hit.instanceId === undefined || !hit.face) return null;
     const kind = Array.from(voxelMeshes.entries()).find(([, mesh]) => mesh === hit.object)?.[0];
