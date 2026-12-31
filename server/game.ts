@@ -1172,7 +1172,7 @@ export class Game {
           id: p.id, name: p.name, char: p.char, hunter: p.hunter, vote: p.vote, role: p.role, ai: !!p.ai, mic: p.mic, status: unseen ? 'active' : p.status, ready: p.ready, connected: p.connected, rematch: p.rematch, cosmetics: p.cosmetics,
           pos: playing && p.id !== id && !unseen && p.status !== 'out' && p.status !== 'escaped' ? [+p.x.toFixed(2), +p.z.toFixed(2), +p.y.toFixed(2), +p.yaw.toFixed(2)] : null,
           radarPos: hunter && this.map.mode !== 'survival' && playing && p.id !== id && p.status === 'hidden'
-            ? [+p.x.toFixed(2), +p.z.toFixed(2)] : null,
+            ? [+p.x.toFixed(2), +p.z.toFixed(2), +p.y.toFixed(2)] : null,
           rescued: p.rescued, repaired: p.repaired, caught: p.caught, hit: p.attackCd > 1,
         };
       }),

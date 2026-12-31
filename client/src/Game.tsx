@@ -53,6 +53,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const [tip, setTip] = useState(() => TIPS[Math.random() * TIPS.length | 0]);
   const [voiceMode, setVoiceMode] = useState(set.current.voice);
   const [showMap, setShowMap] = useState(false);
+  const [mapFloor, setMapFloor] = useState<number | 'all'>('all');
   const [survivalHudOpen, setSurvivalHudOpen] = useState(false);
   const [voxelHudOpen, setVoxelHudOpen] = useState(false);
   const [campTab, setCampTab] = useState<'craft' | 'build'>('craft');
@@ -244,8 +245,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         if (e.code === 'KeyT') tap.current.setTrap();
         if (e.code === 'KeyF') tap.current.popFlare();
         if (e.code === 'KeyK') tap.current.doKill();
-        if (e.code === 'KeyM') setShowMap(!showMap);
-        if (e.code === 'KeyM') setShowMap(!showMap);
+        if (e.code === 'KeyM') setShowMap(open => !open);
       }
     };
     const lockChange = () => setLocked(document.pointerLockElement === canvas.current);
@@ -350,6 +350,107 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
   const radarZ = liveMap ? me.z - 25 : -25;
   const radarView = `${radarX} ${radarZ} 69 50`;
   const radarTrees = mapDef.unbounded && !voxelMode ? worldTreesNear(me.x, me.z, mapDef) : [];
+  const floorOf = (y?: number) => Math.max(1, 1 + Math.round((y ?? 0) / 3.4));
+  const floorLabel = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'} Floor`;
+  const myFloor = floorOf(me.y);
+  const availableFloors = Array.from(new Set([1, ...mapDef.decks.map(deck => floorOf(deck.y))])).sort((a, b) => a - b);
+  const activeFloorFilter = mapFloor === 'all' || availableFloors.includes(mapFloor) ? mapFloor : 'all';
+  const onSelectedFloor = (y?: number) => activeFloorFilter === 'all' || floorOf(y) === activeFloorFilter;
+  const mapVisiblePlayers = view.players
+    .filter(p => p.id !== me.id && (hunter || p.role === 'survivor') && (p.pos || p.radarPos))
+    .map(p => {
+      const pos = p.pos ?? p.radarPos!;
+      const y = pos[2] ?? 0;
+      const floor = floorOf(y);
+      return { p, x: pos[0], z: pos[1], y, floor };
+    });
+  const renderLiveMapSvg = (expanded: boolean) => {
+    const showFloor = (y?: number) => !expanded || onSelectedFloor(y);
+    const decksToShow = expanded && activeFloorFilter !== 'all'
+      ? mapDef.decks.filter(deck => floorOf(deck.y) === activeFloorFilter)
+      : mapDef.decks;
+    const rampsToShow = expanded && activeFloorFilter !== 'all'
+      ? mapDef.ramps.filter(r => floorOf(r.y1) === activeFloorFilter || floorOf(r.y2) === activeFloorFilter)
+      : mapDef.ramps;
+    return (
+      <svg
+        viewBox={radarView}
+        className={expanded ? 'live-map-svg' : `radar${hunter && !survival ? ' hunter-radar' : ''}`}
+        aria-label={expanded ? 'Interactive Live Map' : 'Tactical Radar'}
+        onClick={expanded ? undefined : () => setShowMap(open => !open)}
+        role={expanded ? undefined : 'button'}
+        tabIndex={expanded ? undefined : 0}
+        onKeyDown={expanded ? undefined : e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowMap(open => !open); } }}
+      >
+        <rect x={radarX} y={radarZ} width="69" height="50" fill="#0d0b16ee" />
+        {!survival && <rect x="-36" y="-24" width="8" height="48" fill="#17241988" />}
+        {mapDef.city?.roads.map((road, i) => <rect key={`road-${i}`} x={road.x - road.w / 2} y={road.z - road.d / 2} width={road.w} height={road.d} fill="#515857" />)}
+        {decksToShow.map((deck, i) => (
+          <rect
+            key={`deck-${i}`}
+            x={deck.x - deck.w / 2}
+            y={deck.z - deck.d / 2}
+            width={deck.w}
+            height={deck.d}
+            fill={expanded ? '#26304d88' : '#26304d44'}
+            stroke={expanded ? '#6a7db8' : 'none'}
+            strokeWidth={expanded ? '0.25' : undefined}
+          />
+        ))}
+        {mapDef.walls.map((w, i) => <rect key={`wall-${i}`} x={w.x - w.w / 2} y={w.z - w.d / 2} width={w.w} height={w.d} fill={expanded ? '#6c6293' : '#4b4368'} />)}
+        {rampsToShow.map((r, i) => (
+          <line
+            key={`ramp-${i}`}
+            x1={r.x1}
+            y1={r.z1}
+            x2={r.x2}
+            y2={r.z2}
+            stroke="#d4a373"
+            strokeWidth={Math.max(0.6, r.hw * 0.9)}
+            strokeDasharray="0.9 0.45"
+            opacity={expanded ? 0.9 : 0.45}
+          />
+        ))}
+        {radarTrees.map((tree, i) => <circle key={`tree-${i}`} cx={tree.x} cy={tree.z} r="1" fill="#315c37" />)}
+        {mapDef.city?.landmarks.map((landmark, i) => <circle key={`landmark-${i}`} cx={landmark.x} cy={landmark.z} r="1.7" fill={landmark.kind === 'market' ? '#ffd34d' : '#f29b62'} />)}
+        {!survival && <rect x={exitDoor.x - 0.5} y="-3" width="1" height="6" fill={view.open ? '#7ddf8a' : '#ff4d5a'} />}
+        {!survival && !hunter && showFloor(0) && view.keys.map((k, i) => <circle key={'k' + i} cx={k[0]} cy={k[1]} r={expanded ? '0.8' : '0.55'} fill="#ffd34d" />)}
+        {mapDef.generators.map((g, i) => showFloor(g.y) && <circle key={'g' + i} cx={g.x} cy={g.z} r={expanded ? '0.95' : '0.7'} fill={view.gens[i] >= 1 ? '#7ddf8a' : '#ff9f43'} />)}
+        {!survival && !hunter && view.fuse < 1 && showFloor(mapDef.fuseBox.y) && <rect x={mapDef.fuseBox.x - 0.75} y={mapDef.fuseBox.z - 0.75} width="1.5" height="1.5" fill="#ff6b76" />}
+        {!survival && !hunter && view.totem < 1 && showFloor(mapDef.totem.y) && <circle cx={mapDef.totem.x} cy={mapDef.totem.z} r={expanded ? '0.95' : '0.7'} fill="#c837ff" />}
+        {!survival && !hunter && !view.evidence && showFloor(mapDef.evidence.y) && <rect x={mapDef.evidence.x - 0.65} y={mapDef.evidence.z - 0.65} width="1.3" height="1.3" fill="#4de8ff" />}
+        {!hunter && showFloor(mapDef.workshop.station.y) && <rect x={mapDef.workshop.station.x - 0.6} y={mapDef.workshop.station.z - 0.6} width="1.2" height="1.2" fill="#7ddf8a" />}
+        {survival && view.survivalResources.map((resource, i) => <circle key={'sr' + i} cx={resource[0]} cy={resource[1]} r="0.35" fill={resource[2] === 0 ? '#a97949' : resource[2] === 1 ? '#b7c1bd' : '#e55370'} />)}
+        {survival && view.wildlife.map((animal, i) => <circle key={'animal' + i} cx={animal[0]} cy={animal[1]} r="0.45" fill={animal[2] === 0 ? '#9b6b3b' : '#51483e'} />)}
+        {survival && view.enemies.filter(enemy => enemy.alive).map(enemy => <circle key={enemy.id} cx={enemy.x} cy={enemy.z} r="0.8" fill="#ff4d5a" stroke="#ffe0a6" strokeWidth=".2" />)}
+        {survival && view.buildSites.map((site, i) => <rect key={'site' + i} x={site[0] - 0.5} y={site[1] - 0.5} width="1" height="1" fill={site[3] ? '#7ddf8a' : '#52614f'} stroke="#bcefc5" strokeWidth=".15" />)}
+        {!hunter && view.materials.map((material, i) => <circle key={'mat' + i} cx={material[0]} cy={material[1]} r="0.35" fill={material[2] === 0 ? '#b9a777' : '#55c6e8'} />)}
+        {mapVisiblePlayers.map(({ p, x, z, floor }) => {
+          const matchesFloor = !expanded || activeFloorFilter === 'all' || floor === activeFloorFilter;
+          const color = p.status === 'captured' ? '#ff4d5a' : '#7ddf8a';
+          return (
+            <g key={p.id} opacity={matchesFloor ? 1 : 0.35}>
+              <circle cx={x} cy={z} r={expanded ? '1.1' : '0.75'} fill={color} stroke="#0d0b16" strokeWidth="0.25" />
+              {(expanded || (hunter && !survival)) && (
+                <text x={x + 1.2} y={z - 1} fill="#fff" stroke="#0d0b16" strokeWidth=".75" paintOrder="stroke" fontSize={expanded ? '2.8' : '3.2'} fontWeight="800">
+                  {availableFloors.length > 1 ? `${p.name} (F${floor})` : p.name}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {hunter && view.noises.map((n, i) => <circle key={'n' + i} cx={n[0]} cy={n[1]} r="0.75" fill="#ff4d5a" opacity="0.85" />)}
+        <g opacity={!expanded || activeFloorFilter === 'all' || myFloor === activeFloorFilter ? 1 : 0.45}>
+          <circle cx={me.x} cy={me.z} r={expanded ? '1.25' : '0.9'} fill="#ffffff" stroke="#f0b35a" strokeWidth="0.4" />
+          {expanded && (
+            <text x={me.x + 1.4} y={me.z + 0.9} fill="#ffd34d" stroke="#0d0b16" strokeWidth=".75" paintOrder="stroke" fontSize="2.7" fontWeight="800">
+              {availableFloors.length > 1 ? `You (F${myFloor})` : 'You'}
+            </text>
+          )}
+        </g>
+      </svg>
+    );
+  };
   const cityState = view.city;
   const cityDistrict = mapDef.city?.districts
     .map(district => ({ district, distance: Math.hypot(me.x - district.x, me.z - district.z) }))
@@ -493,16 +594,69 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
             {micOn ? '🎙️ Mic' : '🔇 Mic'}
           </button>
           <button className="small menu-btn" onClick={openPause}>Menu</button>
-          <button className="small map-btn" onClick={() => setShowMap(!showMap)}>Map</button>
+          <button className="small map-btn" onClick={() => setShowMap(open => !open)}>Map</button>
           <button className="small exit-btn" onClick={exitGame}>← Back</button>
         </div>
       </header>
 
       {showMap && (
-        <section className="city-map-panel" aria-label="World map">
+        <section className="city-map-panel live-map-panel" aria-label="World map">
           <button className="city-map-close" onClick={() => setShowMap(false)} aria-label="Close map">×</button>
-          <strong>{mapDef.name}</strong>
-          <MapArt id={view.map} />
+          <div className="live-map-head">
+            <strong>{mapDef.name}</strong>
+            <span className="live-map-you-floor">You: {floorLabel(myFloor)}</span>
+          </div>
+          {availableFloors.length > 1 && (
+            <div className="floor-tabs" role="tablist" aria-label="Map floors">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeFloorFilter === 'all'}
+                className={activeFloorFilter === 'all' ? 'on' : ''}
+                onClick={() => setMapFloor('all')}
+              >
+                All Floors
+              </button>
+              {availableFloors.map(floor => (
+                <button
+                  key={floor}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeFloorFilter === floor}
+                  className={`${activeFloorFilter === floor ? 'on' : ''}${myFloor === floor ? ' current' : ''}`}
+                  onClick={() => setMapFloor(floor)}
+                >
+                  {floorLabel(floor)}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="live-map-frame">
+            {renderLiveMapSvg(true)}
+          </div>
+          <div className="live-map-legend">
+            <span><i style={{ background: '#ffffff', border: '1px solid #f0b35a' }} />You</span>
+            <span><i style={{ background: '#7ddf8a' }} />Players</span>
+            {!survival && <span><i style={{ background: '#ffd34d' }} />Keys</span>}
+            {!survival && <span><i style={{ background: '#ff9f43' }} />Generators</span>}
+            {!survival && <span><i style={{ background: '#ff6b76' }} />Fuse Box</span>}
+            {!survival && <span><i style={{ background: '#c837ff' }} />Totem</span>}
+            {!survival && <span><i style={{ background: '#4de8ff' }} />Evidence</span>}
+            {availableFloors.length > 1 && <span><i style={{ background: '#d4a373' }} />Stairs</span>}
+          </div>
+          <div className="live-map-roster">
+            <strong>Players on Map ({mapVisiblePlayers.length + 1})</strong>
+            <div className="live-map-chips">
+              <span className="map-player-chip me">
+                You · {floorLabel(myFloor)}
+              </span>
+              {mapVisiblePlayers.map(({ p, floor }) => (
+                <span key={p.id} className={`map-player-chip${p.status === 'captured' ? ' captured' : ''}${activeFloorFilter !== 'all' && floor !== activeFloorFilter ? ' dim' : ''}`}>
+                  {p.name} · {floorLabel(floor)}{p.status === 'captured' ? ' (Caught)' : ''}
+                </span>
+              ))}
+            </div>
+          </div>
           {mapDef.city && <small>Stylized map inspired by real Kathmandu landmarks; districts are connected by walkable streets.</small>}
           {mapDef.city && <ul>{mapDef.city.landmarks.map(landmark => <li key={landmark.name}>{landmark.name}</li>)}</ul>}
         </section>
@@ -719,39 +873,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         </section>
       )}
 
-      {!spectator && (
-        <svg viewBox={radarView} className={`radar${hunter && !survival ? ' hunter-radar' : ''}`} aria-label="Tactical Radar">
-          <rect x={radarX} y={radarZ} width="69" height="50" fill="#0d0b16cc" />
-          {mapDef.city?.roads.map((road, i) => <rect key={`road-${i}`} x={road.x - road.w / 2} y={road.z - road.d / 2} width={road.w} height={road.d} fill="#515857" />)}
-          {mapDef.walls.map((w, i) => <rect key={i} x={w.x - w.w / 2} y={w.z - w.d / 2} width={w.w} height={w.d} fill="#4b4368" />)}
-          {radarTrees.map((tree, i) => <circle key={`tree-${i}`} cx={tree.x} cy={tree.z} r="1" fill="#315c37" />)}
-          {mapDef.city?.landmarks.map((landmark, i) => <circle key={`landmark-${i}`} cx={landmark.x} cy={landmark.z} r="1.7" fill={landmark.kind === 'market' ? '#ffd34d' : '#f29b62'} />)}
-          {!survival && <rect x={exitDoor.x - 0.5} y="-3" width="1" height="6" fill={view.open ? '#7ddf8a' : '#ff4d5a'} />}
-          {!survival && !hunter && view.keys.map((k, i) => <circle key={'k' + i} cx={k[0]} cy={k[1]} r="0.55" fill="#ffd34d" />)}
-          {mapDef.generators.map((g, i) => <circle key={'g' + i} cx={g.x} cy={g.z} r="0.7" fill={view.gens[i] >= 1 ? '#7ddf8a' : '#ff9f43'} />)}
-          {!survival && !hunter && view.fuse < 1 && <rect x={mapDef.fuseBox.x - 0.6} y={mapDef.fuseBox.z - 0.6} width="1.2" height="1.2" fill="#ff6b76" />}
-          {!survival && !hunter && view.totem < 1 && <circle cx={mapDef.totem.x} cy={mapDef.totem.z} r="0.7" fill="#c837ff" />}
-          {!survival && !hunter && !view.evidence && <rect x={mapDef.evidence.x - 0.5} y={mapDef.evidence.z - 0.5} width="1" height="1" fill="#4de8ff" />}
-          {!hunter && <rect x={mapDef.workshop.station.x - 0.5} y={mapDef.workshop.station.z - 0.5} width="1" height="1" fill="#7ddf8a" />}
-          {survival && view.survivalResources.map((resource, i) => <circle key={'sr' + i} cx={resource[0]} cy={resource[1]} r="0.35" fill={resource[2] === 0 ? '#a97949' : resource[2] === 1 ? '#b7c1bd' : '#e55370'} />)}
-          {survival && view.wildlife.map((animal, i) => <circle key={'animal' + i} cx={animal[0]} cy={animal[1]} r="0.45" fill={animal[2] === 0 ? '#9b6b3b' : '#51483e'} />)}
-          {survival && view.enemies.filter(enemy => enemy.alive).map(enemy => <circle key={enemy.id} cx={enemy.x} cy={enemy.z} r="0.8" fill="#ff4d5a" stroke="#ffe0a6" strokeWidth=".2" />)}
-          {survival && view.buildSites.map((site, i) => <rect key={'site' + i} x={site[0] - 0.5} y={site[1] - 0.5} width="1" height="1" fill={site[3] ? '#7ddf8a' : '#52614f'} stroke="#bcefc5" strokeWidth=".15" />)}
-          {!hunter && view.materials.map((material, i) => <circle key={'mat' + i} cx={material[0]} cy={material[1]} r="0.35" fill={material[2] === 0 ? '#b9a777' : '#55c6e8'} />)}
-          {view.players.filter(p => p.id !== me.id && (hunter || p.role === 'survivor') && (p.pos || p.radarPos)).map(p => {
-            const pos = p.pos ?? p.radarPos;
-            if (!pos) return null;
-            return (
-              <g key={p.id}>
-                <circle cx={pos[0]} cy={pos[1]} r="0.7" fill={p.status === 'captured' ? '#ff4d5a' : '#7ddf8a'} />
-                {hunter && <text x={pos[0] + 1} y={pos[1] - 1} fill="#fff" stroke="#0d0b16" strokeWidth=".7" paintOrder="stroke" fontSize="3.2" fontWeight="800">{p.name}</text>}
-              </g>
-            );
-          })}
-          {hunter && view.noises.map((n, i) => <circle key={'n' + i} cx={n[0]} cy={n[1]} r="0.75" fill="#ff4d5a" opacity="0.85" />)}
-          <circle cx={me.x} cy={me.z} r="0.85" fill="#ffffff" stroke="#f0b35a" strokeWidth="0.35" />
-        </svg>
-      )}
+      {!spectator && renderLiveMapSvg(false)}
 
       {!spectator && !showTouch && (
         <div className="hotbar-wrap">
