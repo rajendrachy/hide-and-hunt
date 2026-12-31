@@ -2,7 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { Server } from '@colyseus/core';
+import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { HideRoom } from './room';
 import {
@@ -15,6 +15,62 @@ const app = express();
 app.use(express.json({ limit: '16kb' }));
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 app.get('/health', (_q, r) => { r.send('ok'); });
+app.get('/api/active-players', async (_q, r) => {
+  try {
+    const listings = await matchMaker.query({ name: 'hide' });
+    const rooms = listings
+      .filter(room => !room.private)
+      .map(room => {
+        const meta = (room.metadata ?? {}) as {
+          phase?: string;
+          mapId?: string;
+          mapName?: string;
+          mode?: 'ghost' | 'survival';
+          playerCount?: number;
+          maxPlayers?: number;
+          locked?: boolean;
+          players?: { name: string; isHost: boolean; ready: boolean; char: string; connected?: boolean }[];
+        };
+        const phase = meta.phase ?? 'lobby';
+        const playerCount = typeof meta.playerCount === 'number' ? meta.playerCount : room.clients;
+        const maxPlayers = typeof meta.maxPlayers === 'number' ? meta.maxPlayers : room.maxClients;
+        const locked = !!meta.locked;
+        const isPlaying = phase === 'prep' || phase === 'playing';
+        const isEnding = phase === 'results';
+        const isFull = playerCount >= maxPlayers;
+        const joinable = phase === 'lobby' && !locked && !isFull && !room.locked;
+        const statusText = isPlaying
+          ? 'Already playing — you are not able to join'
+          : isEnding
+            ? 'Match ending'
+            : locked || room.locked
+              ? 'Room locked'
+              : isFull
+                ? 'Room full'
+                : 'Starting phase — Join now';
+        return {
+          roomId: room.roomId,
+          phase,
+          mapId: meta.mapId ?? 'mansion',
+          mapName: meta.mapName ?? 'Manor',
+          mode: meta.mode ?? 'ghost',
+          playerCount,
+          maxPlayers,
+          locked: locked || room.locked,
+          joinable,
+          statusText,
+          players: Array.isArray(meta.players) ? meta.players : [],
+        };
+      })
+      .filter(room => room.playerCount > 0)
+      .sort((a, b) => Number(b.joinable) - Number(a.joinable) || b.playerCount - a.playerCount);
+    const totalActivePlayers = rooms.reduce((sum, room) => sum + room.playerCount, 0);
+    r.json({ totalActivePlayers, rooms });
+  } catch (error) {
+    console.error('Could not load active players:', error);
+    r.status(500).json({ error: 'Could not load active players.' });
+  }
+});
 app.get('/api/profile/:id', async (q, r) => {
   try { r.json(await getProfile(String(q.params.id).slice(0, 64))); } catch { r.status(500).json({}); }
 });

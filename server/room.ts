@@ -3,6 +3,7 @@ import { Game } from './game';
 import { addResult, getAccountByToken, getAccountByUid, getProfile } from './db';
 import { CFG, CHARS } from '../shared/rules';
 import { CHAT, LineId, SURVIVAL_CHARS } from '../shared/chars';
+import { MAPS } from '../shared/map';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const code = () => Array.from({ length: 5 }, () => ALPHABET[Math.random() * ALPHABET.length | 0]).join('');
@@ -17,11 +18,52 @@ export class HideRoom extends Room {
   private lastPhase = 'lobby';
   private chatAt = new Map<string, number>();
 
+  private currentMap() {
+    if (this.game.phase !== 'lobby') return this.game.map;
+    const votes = new Map<string, number>();
+    for (const p of this.game.list) {
+      if (!p.ai) votes.set(p.vote, (votes.get(p.vote) ?? 0) + 1);
+    }
+    let bestId = this.game.map.id;
+    let bestVotes = -1;
+    for (const [id, count] of votes.entries()) {
+      if (count > bestVotes) { bestVotes = count; bestId = id as typeof bestId; }
+    }
+    return MAPS[bestId] ?? this.game.map;
+  }
+
+  private async updateMetadata() {
+    const humans = this.game.list.filter(p => !p.ai);
+    const map = this.currentMap();
+    const metadata = {
+      phase: this.game.phase,
+      mapId: map.id,
+      mapName: map.name,
+      mode: map.mode ?? 'ghost',
+      playerCount: humans.length,
+      maxPlayers: this.maxClients,
+      locked: this.roomLocked,
+      players: humans.map(p => ({
+        name: p.name,
+        isHost: p.id === this.host,
+        ready: p.ready,
+        char: p.char,
+        connected: p.connected,
+      })),
+    };
+    try {
+      await this.setMetadata(metadata);
+    } catch {
+      /* room may be disposing */
+    }
+  }
+
   async onCreate(opts: any) {
     let id = code();
     while ((await matchMaker.query({ roomId: id })).length) id = code();
     this.roomId = id;
     if (opts?.private) { this.isPrivate = true; await this.setPrivate(true); }
+    await this.updateMetadata();
 
     this.onMessage('input', (c, m) => this.game.setInput(c.sessionId, m));
     this.onMessage('action', (c, m) => this.game.action(c.sessionId, String(m)));
@@ -31,29 +73,31 @@ export class HideRoom extends Room {
     this.onMessage('voxelSelect', (c, kind) => {
       if (!this.game.selectVoxelBlock(c.sessionId, kind)) c.send('craftResult', { ok: false, message: 'You do not have that block.' });
     });
-    this.onMessage('ready', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby') p.ready = !!v; });
+    this.onMessage('ready', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby') { p.ready = !!v; void this.updateMetadata(); } });
     this.onMessage('survivalDuration', (c, seconds) => {
       if (c.sessionId === this.host) this.game.setSurvivalDuration(seconds);
     });
-    this.onMessage('char', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby' && [...CHARS, ...SURVIVAL_CHARS].some(x => x.id === v)) p.char = v; });
+    this.onMessage('char', (c, v) => { const p = this.game.players.get(c.sessionId); if (p && this.game.phase === 'lobby' && [...CHARS, ...SURVIVAL_CHARS].some(x => x.id === v)) { p.char = v; void this.updateMetadata(); } });
     this.onMessage('start', c => {
       const others = this.game.list.filter(p => !p.ai && p.id !== this.host);
-      if (c.sessionId === this.host && this.game.canStart() && others.every(p => p.ready)) { this.game.start(); this.lock(); }
+      if (c.sessionId === this.host && this.game.canStart() && others.every(p => p.ready)) { this.game.start(); this.lock(); void this.updateMetadata(); }
     });
     this.onMessage('kick', (c, targetId) => {
       if (c.sessionId !== this.host || this.game.phase !== 'lobby' || typeof targetId !== 'string' || targetId === this.host) return;
       const target = this.clients.find(cl => cl.sessionId === targetId);
       target?.leave(4000);
       this.game.remove(targetId);
+      void this.updateMetadata();
     });
     this.onMessage('toggleLock', async c => {
       if (c.sessionId !== this.host || this.game.phase !== 'lobby') return;
       this.roomLocked = !this.roomLocked;
       if (this.roomLocked) await this.lock();
       else await this.unlock();
+      await this.updateMetadata();
     });
     this.onMessage('hunter', (c, v) => this.game.setHunter(c.sessionId, v));
-    this.onMessage('vote', (c, v) => { if (this.game.phase === 'lobby') this.game.vote(c.sessionId, v); });
+    this.onMessage('vote', (c, v) => { if (this.game.phase === 'lobby') { this.game.vote(c.sessionId, v); void this.updateMetadata(); } });
     this.onMessage('rematch', c => this.game.requestRematch(c.sessionId));
     this.onMessage('mic', (c, on) => {
       const p = this.game.players.get(c.sessionId);
@@ -108,9 +152,11 @@ export class HideRoom extends Room {
       }
     }
     if (phase === 'lobby' && !this.roomLocked) this.unlock();
+    void this.updateMetadata();
   }
 
   async onJoin(client: Client, o: any) {
+    if (this.game.phase !== 'lobby') throw new Error('Already playing — you are not able to join.');
     const requestedUid = typeof o?.uid === 'string' ? o.uid.slice(0, 64) : '';
     const token = typeof o?.token === 'string' ? o.token : '';
     let uid = '';
@@ -151,6 +197,7 @@ export class HideRoom extends Room {
       }
     }
     if (!this.host || !this.game.players.has(this.host)) this.host = client.sessionId;
+    await this.updateMetadata();
   }
 
   async onLeave(client: Client, consented: boolean) {
@@ -160,15 +207,18 @@ export class HideRoom extends Room {
     p.mic = false;
     p.input = { ...p.input, mx: 0, mz: 0, use: false, sprint: false };
     if (this.host === p.id) this.host = this.game.list.find(o => !o.ai && o.connected)?.id ?? this.host;
+    void this.updateMetadata();
     try {
       // Only hold spot for reconnection during an active match; in lobby/results remove immediately.
       if (consented || this.game.phase === 'lobby' || this.game.phase === 'results') throw new Error('left');
       await this.allowReconnection(client, CFG.reconnect);
       p.connected = true;
+      void this.updateMetadata();
     } catch {
       this.game.remove(p.id);
       this.uids.delete(p.id);
       if (this.host === p.id) this.host = this.game.list.find(o => !o.ai && o.connected)?.id ?? '';
+      void this.updateMetadata();
     }
   }
 }

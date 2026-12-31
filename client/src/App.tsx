@@ -17,7 +17,22 @@ import { load, save, defaultLayout, Settings, Quality } from './settings';
 import { VoiceChat } from './rtc';
 
 type Snapshot = View & { host: string; priv?: boolean; locked?: boolean };
-type Panel = '' | 'settings' | 'install' | 'profile' | 'friends' | 'characters' | 'help' | 'shop';
+type Panel = '' | 'settings' | 'install' | 'profile' | 'friends' | 'characters' | 'help' | 'shop' | 'active';
+type ActiveRoomPlayer = { name: string; isHost: boolean; ready: boolean; char: string; connected?: boolean };
+type ActiveRoomInfo = {
+  roomId: string;
+  phase: 'lobby' | 'prep' | 'playing' | 'results';
+  mapId: string;
+  mapName: string;
+  mode: 'ghost' | 'survival';
+  playerCount: number;
+  maxPlayers: number;
+  locked: boolean;
+  joinable: boolean;
+  statusText: string;
+  players: ActiveRoomPlayer[];
+};
+type ActivePlayersResponse = { totalActivePlayers: number; rooms: ActiveRoomInfo[] };
 const stored = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 const lowMemory = ((navigator as any).deviceMemory ?? 4) < 4;
@@ -74,6 +89,9 @@ export default function App() {
   const [shopSlot, setShopSlot] = useState<CosmeticSlot>('outfit');
   const [shopPreviewId, setShopPreviewId] = useState('');
   const [shopError, setShopError] = useState('');
+  const [activeData, setActiveData] = useState<ActivePlayersResponse>({ totalActivePlayers: 0, rooms: [] });
+  const [activeError, setActiveError] = useState('');
+  const [activeLoading, setActiveLoading] = useState(false);
   const activeUid = auth?.uid ?? uid;
 
   useEffect(() => { const c = new URLSearchParams(location.search).get('room'); if (c) setCode(c.toUpperCase().slice(0, 5)); }, []);
@@ -331,9 +349,32 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
-  async function connect(kind: 'solo' | 'quick' | 'create' | 'join') {
+  async function refreshActivePlayers(showSpinner = false) {
+    if (showSpinner) setActiveLoading(true);
+    try {
+      const response = await fetch(`${apiBase}/api/active-players`);
+      if (!response.ok) throw new Error('Could not load active players.');
+      const data = await response.json() as ActivePlayersResponse;
+      setActiveData({
+        totalActivePlayers: typeof data.totalActivePlayers === 'number' ? data.totalActivePlayers : 0,
+        rooms: Array.isArray(data.rooms) ? data.rooms : [],
+      });
+      setActiveError('');
+    } catch (error) {
+      setActiveError(error instanceof Error ? error.message : 'Could not load active players.');
+    } finally {
+      if (showSpinner) setActiveLoading(false);
+    }
+  }
+  useEffect(() => {
+    if (room) return;
+    void refreshActivePlayers(panel === 'active');
+    const timer = window.setInterval(() => { void refreshActivePlayers(false); }, 5_000);
+    return () => window.clearInterval(timer);
+  }, [room, panel]);
+  async function connect(kind: 'solo' | 'quick' | 'create' | 'join', targetRoomId?: string) {
     if (busy) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setActiveError('');
     if (activeRoom.current) {
       leaving.current = true;
       try { activeRoom.current.leave(true); } catch { /* ignore */ }
@@ -342,10 +383,11 @@ export default function App() {
     const playerName = auth && !auth.guest ? auth.username : (name.trim() || 'Player');
     keep('hh-name', playerName);
     const opts = { name: playerName, char, hunter, uid: activeUid, token: auth?.token ?? '' };
+    const joinId = (targetRoomId ?? code).trim().toUpperCase();
     try {
       const joined = kind === 'quick' ? await client.joinOrCreate('hide', opts)
         : (kind === 'create' || kind === 'solo') ? await client.create('hide', { ...opts, private: true })
-        : await client.joinById(code.trim().toUpperCase(), opts);
+        : await client.joinById(joinId, opts);
       attach(joined);
     } catch (e: any) {
       const joinError = String(e?.message ?? '');
@@ -356,7 +398,16 @@ export default function App() {
         setAuthErr('Your saved sign-in has expired. Sign in again, or continue as a guest. If your account was created without persistent storage, it may need to be created again.');
         return;
       }
-      setError(kind === 'join' ? 'Could not join. Check the code, or the room is full or already playing.' : `Could not connect to the server. ${e?.message ?? ''}`);
+      const msg = kind === 'join'
+        ? (/already playing/i.test(joinError) || /locked/i.test(joinError)
+          ? 'Already playing — you are not able to join this game.'
+          : 'Could not join. Check the code, or the room is full or already playing.')
+        : `Could not connect to the server. ${e?.message ?? ''}`;
+      setError(msg);
+      if (targetRoomId) {
+        setActiveError(msg);
+        void refreshActivePlayers(false);
+      }
     } finally { setBusy(false); }
   }
 
@@ -613,6 +664,16 @@ export default function App() {
           </button>
           <button disabled={busy} onClick={() => connect('quick')}>
             Play Quick Match (Online)
+          </button>
+
+          <button className="active-players-btn" onClick={() => { setActiveError(''); openPanel('active'); void refreshActivePlayers(true); }}>
+            <span className="active-players-label">
+              <i className="live-dot" aria-hidden="true" />
+              <strong>Active Players</strong>
+            </span>
+            <em className="active-count-pill">
+              {activeData.totalActivePlayers} {activeData.totalActivePlayers === 1 ? 'online' : 'online'}
+            </em>
           </button>
 
           <div className="split-actions">
@@ -935,6 +996,63 @@ export default function App() {
       <button className="back-btn" onClick={backPanel}>← Back</button><h2>Install on your phone</h2>
       <p>Open this page in Chrome, tap the ⋮ menu, then choose “Add to Home screen” or “Install app”.</p>
       <button className="primary" onClick={backPanel}>Got it</button></div></div>}
+    {!room && panel === 'active' && <div className="modal wide"><div className="active-players-modal">
+      <button className="back-btn" onClick={backPanel}>← Back</button>
+      <div className="active-modal-head">
+        <div>
+          <h2 className="active-modal-title"><i className="live-dot" aria-hidden="true" /> Active Players ({activeData.totalActivePlayers})</h2>
+          <p className="sub">Join a room while it is in the starting phase. Once a match begins, joining is closed.</p>
+        </div>
+        <button className="small" disabled={activeLoading} onClick={() => void refreshActivePlayers(true)}>
+          {activeLoading ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </div>
+      {activeError && <p className="error">{activeError}</p>}
+      {activeData.rooms.length > 0 ? (
+        <ul className="active-rooms-list">
+          {activeData.rooms.map(item => (
+            <li key={item.roomId} className={`active-room-card ${item.joinable ? 'joinable' : 'locked'}`}>
+              <div className="active-room-top">
+                <div className="active-room-meta">
+                  <strong>{item.mapName}</strong>
+                  <span className="active-room-mode">{item.mode === 'survival' ? 'Survival' : 'Ghost Hunt'} · {item.playerCount}/{item.maxPlayers} players</span>
+                </div>
+                <span className={`active-status-badge ${item.joinable ? 'open' : 'playing'}`}>
+                  {item.joinable ? 'Starting Phase' : (item.phase === 'prep' || item.phase === 'playing') ? 'Already Playing' : item.phase === 'results' ? 'Match Ending' : item.locked ? 'Locked' : 'Full'}
+                </span>
+              </div>
+              <div className="active-room-players">
+                {item.players.map((p, idx) => {
+                  const ch = [...CHARS, ...SURVIVAL_CHARS].find(c => c.id === p.char) ?? CHARS[0];
+                  return (
+                    <span key={`${p.name}-${idx}`} className="active-player-chip">
+                      <i className={`live-dot tiny${p.connected === false ? ' off' : ''}`} aria-hidden="true" />
+                      <b>{p.name}</b>
+                      <small>{p.isHost ? 'Admin' : ch.name}</small>
+                    </span>
+                  );
+                })}
+              </div>
+              {item.joinable ? (
+                <button className="primary active-join-btn" disabled={busy} onClick={() => void connect('join', item.roomId)}>
+                  {busy ? 'Joining…' : 'Join Game'}
+                </button>
+              ) : (
+                <button className="active-join-btn blocked" disabled>
+                  {item.statusText}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="active-empty">
+          <p>{activeLoading ? 'Checking active games…' : 'No active public games right now.'}</p>
+          <p className="sub">Click Play Quick Match to start a public game so other players can see and join you.</p>
+        </div>
+      )}
+      <button className="primary" onClick={backPanel}>Close</button>
+    </div></div>}
     {installPop && !standalone && !room && !panel && (
       <div className="modal" onClick={dismissInstallPop}>
         <div className="install-pop" onClick={e => e.stopPropagation()}>

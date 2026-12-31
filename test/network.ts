@@ -116,8 +116,22 @@ try {
   const others: Room[] = [];
   for (let i = 0; i < 9; i++) others.push(watch(await client.joinById(host.roomId, { name: 'G' + i })));
   await assert.rejects(client.joinById(host.roomId, {}), 'room caps at 10');
-  const stranger = await client.joinOrCreate('hide', {});
+  const stranger = await client.joinOrCreate('hide', { name: 'PublicHost' });
   assert.notEqual(stranger.roomId, host.roomId, 'quick match skips private rooms');
+  await wait(250);
+  const activeLobby = await (await fetch(`${base}/api/active-players`)).json() as any;
+  assert.equal(activeLobby.rooms.some((r: any) => r.roomId === host.roomId), false, 'private rooms stay hidden from active players list');
+  const listedPublic = activeLobby.rooms.find((r: any) => r.roomId === stranger.roomId);
+  assert.ok(listedPublic, 'public lobby appears in active players');
+  assert.equal(listedPublic.joinable, true, 'public lobby is joinable in starting phase');
+  assert.equal(listedPublic.players[0].name, 'PublicHost');
+  stranger.send('start'); await wait(300);
+  const activePlaying = await (await fetch(`${base}/api/active-players`)).json() as any;
+  const listedPlaying = activePlaying.rooms.find((r: any) => r.roomId === stranger.roomId);
+  assert.ok(listedPlaying, 'playing public room still appears in active players');
+  assert.equal(listedPlaying.joinable, false, 'playing room is not joinable');
+  assert.match(listedPlaying.statusText, /Already playing/i);
+  await assert.rejects(client.joinById(stranger.roomId, { name: 'LateJoiner' }), 'cannot join a game that already started');
   await stranger.leave();
 
   others.forEach(r => r.send('ready', true)); await wait(300);
