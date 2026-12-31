@@ -949,13 +949,13 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       {loading && <div className="loading"><MapArt id={view.map} /><h2>{MAPS[view.map].name}</h2><p>{tip}</p><div className="pbar"><i style={{ width: '75%' }} /></div></div>}
       {editing && <div className="editbar">Drag the buttons to move them. <button className="primary" onClick={doneEditing}>Done</button></div>}
       {confirmExit && (
-        <div className="modal" onClick={() => setConfirmExit(false)}>
+        <div className="modal" style={{ zIndex: 40 }} onClick={() => setConfirmExit(false)}>
           <div onClick={e => e.stopPropagation()}>
             <h2>Leave Match?</h2>
             <p className="sub">Are you sure you want to go back to the main menu?</p>
             <div className="split-actions">
-              <button onClick={() => setConfirmExit(false)}>Cancel</button>
-              <button className="danger-btn" onClick={() => { setConfirmExit(false); onExit(); }}>Confirm</button>
+              <button type="button" onClick={() => setConfirmExit(false)}>Cancel</button>
+              <button type="button" className="danger-btn" onClick={() => { setConfirmExit(false); onExit(); }}>Confirm</button>
             </div>
           </div>
         </div>
