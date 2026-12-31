@@ -530,8 +530,30 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
   .workshop-panel{bottom:calc(env(safe-area-inset-bottom) + 145px);width:min(360px,calc(100vw - 24px));max-height:min(38dvh,340px);overflow-y:auto;overscroll-behavior:contain;padding:12px}
   .workshop-panel button{min-height:42px}
   .camp-tabs button{font-size:11px}
-  .city-map-panel{max-height:62dvh}
+  .radar{left:auto;bottom:auto;top:max(56px,calc(env(safe-area-inset-top) + 48px));right:10px;width:116px;height:84px;z-index:6;opacity:.92}
+  .city-map-panel{
+    position:fixed;z-index:25;left:50%;right:auto;
+    top:max(56px,calc(env(safe-area-inset-top) + 48px));
+    transform:translateX(-50%);
+    width:min(440px,calc(100vw - 16px));
+    max-height:min(62dvh,calc(100dvh - 190px));
+    padding:12px;gap:8px;
+  }
+  .city-map-panel .live-map-svg{max-height:42dvh}
+  .city-map-close{width:34px;height:34px;font-size:22px}
+  .floor-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+  .floor-tabs button{flex:none;white-space:nowrap}
   .act.ability{font-size:11px}
+}
+@media(max-height:520px) and (pointer:coarse){
+  .radar{top:max(50px,calc(env(safe-area-inset-top) + 44px));right:10px;width:104px;height:74px}
+  .city-map-panel{
+    top:max(10px,env(safe-area-inset-top));
+    max-height:calc(100dvh - 20px);
+    width:min(520px,calc(100vw - 24px));
+    z-index:30;
+  }
+  .city-map-panel .live-map-svg{max-height:46dvh}
 }
 
 /* Active Players Button & Modal */
