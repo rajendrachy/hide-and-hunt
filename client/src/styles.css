@@ -559,8 +559,9 @@ h2{font-size:15px;margin:4px 0 0;color:var(--muted);text-transform:uppercase;let
 .camp-tabs button{min-width:0;padding:7px 8px;font-size:12px;text-transform:capitalize}
 .camp-tabs button.selected{border-color:var(--mint);background:#173025;color:var(--mint)}
 @media(max-width:859px),(pointer:coarse){
-  .survival-mobile-hud{z-index:7;width:min(300px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:min(56dvh,520px);min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;pointer-events:auto}
-  .survival-mobile-hud:not(.open)>:not(.survival-hud-toggle){display:none}
+  .hud-left{z-index:10;max-height:min(58dvh,calc(100dvh - 180px));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .survival-mobile-hud{z-index:10;width:min(300px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:min(56dvh,520px);min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;pointer-events:auto}
+  .survival-mobile-hud:not(.open)>:not(.tasks-toggle-btn):not(.survival-hud-toggle){display:none}
   .survival-hud-toggle{display:block;width:100%;min-height:40px;padding:7px 10px;text-align:left;background:#0d1714f2;border-color:#7ddf8a99;color:var(--text);font-size:12px;font-weight:800;box-shadow:0 6px 20px #0008}
   .survival-mobile-hud.open{padding:0 0 4px;gap:6px}
   .survival-mobile-hud.open .mission-card,.survival-mobile-hud.open .tasks{width:100%}
