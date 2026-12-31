@@ -533,6 +533,14 @@ for (const mapId of ['wildwood', 'kathmandu'] as const) {
   assert.equal(g.phase, 'playing');
   run(g, 2);
   assert.ok(Math.hypot(ai.x - aiStart.x, ai.z - aiStart.z) > 1, 'AI hunter patrols/moves during match');
+  // AI hunter climbs stairs to reach upper floors
+  put(ai, { x: -26, z: -15, y: 0 });
+  put(solo, { x: -12, z: -15, y: 3.4 });
+  ai.abilityLeft = 3; // trigger Sense snapshot of upper-floor survivor
+  run(g, 4);
+  assert.ok(ai.y >= 3.0, `AI hunter climbs stairs to upper floor (y=${ai.y})`);
+  put(ai, { x: 22, z: 0, y: 0 }); put(solo, { x: -32, z: 0, y: 0 });
+  solo.captures = 0; solo.invuln = 0; ai.attackCd = 0;
   // 2 hits = 1 life lost; 6 hits = dead
   for (let hit = 1; hit <= 5; hit++) {
     run(g, 3);
