@@ -128,6 +128,9 @@ export class Game {
   private worldChunkStates = new Map<string, { resources: SurvivalResource[]; animals: Wildlife[]; enemies: Threat[] }>();
   private activeWorldChunks = new Set<string>();
   private brains = new Map<string, AiBrain>();
+  private spotCooldowns = new Map<string, number>();
+  private spotSeq = 0;
+  spotted: { hunterId: string; targetId: string; targetName: string; seq: number } | null = null;
   catchRoll: () => number = Math.random;
   get frenzy() { return this.phase === 'playing' && this.time <= CFG.frenzy; }
 
@@ -240,6 +243,7 @@ export class Game {
     this.brains.delete(id);
     if (!this.list.some(p => !p.ai)) {
       this.brains.clear();
+    this.spotCooldowns.clear(); this.spotted = null;
       for (const p of this.list) if (p.ai) this.players.delete(p.id);
       if (this.phase !== 'lobby') this.toLobby();
       return;
@@ -525,6 +529,7 @@ export class Game {
   start(random = Math.random) {
     for (const p of this.list) if (p.ai || !p.connected) this.players.delete(p.id);
     this.brains.clear();
+    this.spotCooldowns.clear(); this.spotted = null;
     const l = this.list;
     if (l.length < 1) return false;
     const tally = MAP_IDS.map(id => ({ id, n: l.filter(p => p.vote === id).length, r: random() }));
@@ -626,6 +631,7 @@ export class Game {
     this.totem = 0;
     this.evidence = false;
     this.keyCount = 0; this.doorOpen = false; this.traps = []; this.noises = []; this.winner = '';
+    this.spotCooldowns.clear(); this.spotted = null;
     this.blackout = 0; this.nextBlackout = 45 + random() * 30;
     this.event = ''; this.eventTime = 0; this.nextEvent = 35 + random() * 30;
     this.eventRandom = random; this.eventNoiseClock = 0;
@@ -637,6 +643,7 @@ export class Game {
     this.phase = 'lobby'; this.time = 0; this.winner = '';
     this.event = ''; this.eventTime = 0; this.nextEvent = 0; this.eventNoiseClock = 0;
     this.brains.clear();
+    this.spotCooldowns.clear(); this.spotted = null;
     for (const p of this.list) {
       if (p.ai) { this.players.delete(p.id); continue; }
       p.ready = p.rematch; p.status = 'active';
@@ -650,6 +657,12 @@ export class Game {
   tick(dt: number) {
     if (this.phase === 'lobby') return;
     if (this.map.voxelSandbox) this.worldClock = (this.worldClock + dt) % VOXEL_DAY_SECONDS;
+    if (this.phase === 'playing' && this.map.mode !== 'survival') {
+      for (const [k, cd] of this.spotCooldowns.entries()) {
+        if (cd <= dt) this.spotCooldowns.delete(k);
+        else this.spotCooldowns.set(k, cd - dt);
+      }
+    }
     this.time -= dt;
     if (this.phase === 'results') { if (this.time <= 0) this.toLobby(); return; }
     if (this.phase === 'prep' && this.time <= 0) {
@@ -1021,6 +1034,18 @@ export class Game {
 
   private hunterUse(p: Player, pressed: boolean) {
     if (this.phase !== 'playing') return;
+    const seen = this.list.find(o =>
+      o.role === 'survivor' && o.status === 'active'
+      && Math.abs(p.y - o.y) < 2.4 && dist(p, o) <= 11.5
+      && clearLine(p, o, this.map.walls),
+    );
+    if (seen) {
+      const pair = `${p.id}:${seen.id}`;
+      if (!this.spotCooldowns.has(pair)) {
+        this.spotCooldowns.set(pair, 8);
+        this.spotted = { hunterId: p.id, targetId: seen.id, targetName: seen.name, seq: ++this.spotSeq };
+      }
+    }
     const target = this.list.find(o => o.role === 'survivor' && o.status === 'active' && o.invuln <= 0 && this.near(o, p, 2.0));
     const shielded = !target && this.list.some(o => o.role === 'survivor' && o.status === 'active' && o.invuln > 0 && this.near(o, p, 2.0));
     const spot = this.map.hideSpots.findIndex(s => this.near(s, p, 1.8));
@@ -1201,6 +1226,7 @@ export class Game {
       } : null,
       bells: this.map.bells.map((b, i) => [b.x, b.z, (this.bellCds[i] ?? 0) > 0 ? 1 : 0]),
       flashes: this.flashes.map(f => [f.x, f.z, +(1.5 - f.t).toFixed(2)]),
+      spotted: this.spotted,
       voxel: this.map.voxelSandbox ? {
         seed: this.map.worldSeed ?? 1,
         time: (this.worldClock % 600) / 600,

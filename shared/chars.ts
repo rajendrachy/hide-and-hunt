@@ -193,6 +193,35 @@ export const safeToLeaveLine = (lang: Lang): string => {
   return 'The hunter is far away now! Come out!';
 };
 
+export const hunterSpotRoastLine = (name: string, lang: Lang, idx = 0): string => {
+  const who = name || 'Player';
+  const lines: Record<Lang, string[]> = {
+    en: [
+      `Oye ${who}, why are you running like you forgot the stove on?`,
+      `Stop right there ${who}! Your hiding spot was zero out of ten!`,
+      `Gotcha ${who}! Did you really think I wouldn't spot you?`,
+      `Hey ${who}, slow down! I just want to say hello!`,
+      `Run ${who} run, cardio is good for you!`,
+    ],
+    hi: [
+      `अरे ${who}, चप्पल पहन के भाग रहा है क्या? रुक जा!`,
+      `ओए ${who}, ये कैसी छुपने की जगह है? सीधा दिख रहा है तू!`,
+      `पकड़ा गया ${who}! अब तेरा गेम बजने वाला है!`,
+      `भाग ${who} भाग, कम से कम चाय तो पी के जा!`,
+      `अबे ${who}, इतना धीरे भागेगा तो पकड़ा ही जाएगा!`,
+    ],
+    ne: [
+      `ओए ${who}, चप्पल लगाएर भागेको हो र? पख त!`,
+      `ए ${who}, यस्तो लुक्ने ठाउँ पनि हुन्छ र? सिधै देखियो नि!`,
+      `भेटियो ${who}! अब तिम्रो खेल खतम!`,
+      `भाग ${who} भाग, चिया त खाएर जाऊ!`,
+      `ओए ${who}, यति बिस्तारै भागेर कहाँ पुग्छौ?`,
+    ],
+  };
+  const pool = lines[lang] ?? lines.en;
+  return pool[Math.abs(idx) % pool.length];
+};
+
 export const CHAT: LineId[] = ['here', 'danger', 'hide', 'hello'];
 export const TIPS = [
   'Sprinting makes noise. Walk when the hunter is near.', 'A heartbeat means danger.', 'Stand still and hold Use to repair or rescue.',

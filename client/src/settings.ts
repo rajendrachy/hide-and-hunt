@@ -1,9 +1,10 @@
 import type { Lang } from '../../shared/chars';
 
 export type Quality = 'low' | 'balanced' | 'high';
+export type BanterMode = 'normal' | 'roast';
 export type Pos = { r: number; b: number };
 export type BtnId = 'sprint' | 'use' | 'jump' | 'ability' | 'trap' | 'flare';
-export type Settings = { quality: Quality; sens: number; stick: number; sound: boolean; voice: boolean; lang: Lang; layout: Record<'portrait' | 'landscape', Record<BtnId, Pos>> };
+export type Settings = { quality: Quality; sens: number; stick: number; sound: boolean; voice: boolean; lang: Lang; banterMode: BanterMode; layout: Record<'portrait' | 'landscape', Record<BtnId, Pos>> };
 
 // Button centres as a percentage of the screen, measured from the right and bottom edges.
 export const defaultLayout = (): Settings['layout'] => ({
@@ -12,7 +13,7 @@ export const defaultLayout = (): Settings['layout'] => ({
 });
 export function load(): Settings {
   const defLayout = defaultLayout();
-  const d: Settings = { quality: 'balanced', sens: 1, stick: 120, sound: true, voice: true, lang: 'en', layout: defLayout };
+  const d: Settings = { quality: 'balanced', sens: 1, stick: 120, sound: true, voice: true, lang: 'en', banterMode: 'normal', layout: defLayout };
   try {
     const parsed = JSON.parse(localStorage.getItem('hh-settings') || '{}');
     const layout = {

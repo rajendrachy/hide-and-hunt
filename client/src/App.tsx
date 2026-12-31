@@ -485,6 +485,16 @@ export default function App() {
       <label>Camera sensitivity<input type="range" min="0.4" max="2.5" step="0.1" value={settings.sens} onChange={e => setSettings({ ...settings, sens: +e.target.value })} /></label>
       <label>Joystick size<input type="range" min="90" max="180" step="5" value={settings.stick} onChange={e => setSettings({ ...settings, stick: +e.target.value })} /></label>
       <button onClick={() => setSettings({ ...settings, voice: !settings.voice })}>Character voices: {settings.voice ? 'On' : 'Off'}</button>
+      <label>Voice Mode (Hunter Callouts)
+        <div className="tabs compact">
+          <button type="button" className={settings.banterMode === 'normal' ? 'on' : ''} onClick={() => setSettings({ ...settings, banterMode: 'normal' })}>
+            Normal Mode
+          </button>
+          <button type="button" className={settings.banterMode === 'roast' ? 'on' : ''} onClick={() => setSettings({ ...settings, banterMode: 'roast' })}>
+            Funny Roast Mode 🔥
+          </button>
+        </div>
+      </label>
       <label>Voice language
         <select value={settings.lang} onChange={e => {
           const lang = e.target.value as Lang;
@@ -819,6 +829,14 @@ export default function App() {
             </button>
             <button className={mapCategory === 'survival' ? 'on' : ''} onClick={() => setMapCategory('survival')}>
               Survival · {MAP_IDS.filter(id => MAPS[id].mode === 'survival').length} maps
+            </button>
+          </div>
+          <div className="tabs compact" role="group" aria-label="Voice Banter Mode">
+            <button type="button" className={settings.banterMode === 'normal' ? 'on' : ''} onClick={() => setSettings({ ...settings, banterMode: 'normal' })}>
+              Normal Mode
+            </button>
+            <button type="button" className={settings.banterMode === 'roast' ? 'on' : ''} onClick={() => setSettings({ ...settings, banterMode: 'roast' })}>
+              Funny Roast Mode 🔥
             </button>
           </div>
           <p className="sub">{mapCategory === 'ghost'
