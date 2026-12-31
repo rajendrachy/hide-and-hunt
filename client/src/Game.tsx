@@ -854,6 +854,8 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       <aside
         className={`hud-left${tasksOpen ? ' open' : ''}${survival && compactLayout ? ' survival-mobile-hud' : ''}`}
         onPointerDown={e => { if (tasksOpen) e.stopPropagation(); }}
+        onTouchStart={e => { if (tasksOpen) e.stopPropagation(); }}
+        onTouchMove={e => { if (tasksOpen) e.stopPropagation(); }}
       >
         <button
           type="button"
