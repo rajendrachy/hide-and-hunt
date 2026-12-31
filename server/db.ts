@@ -270,10 +270,11 @@ export async function deleteAccount(uid: string): Promise<boolean> {
     }
     return deleted;
   }
-  await pool.query('DELETE FROM friend_messages WHERE from_uid=$1 OR to_uid=$1', [uid]);
-  await pool.query('DELETE FROM friend_requests WHERE from_uid=$1 OR to_uid=$1', [uid]);
+  await pool.query('DELETE FROM friend_messages WHERE sender_uid=$1 OR recipient_uid=$1', [uid]);
+  await pool.query('DELETE FROM friend_requests WHERE sender_uid=$1 OR receiver_uid=$1', [uid]);
   await pool.query('DELETE FROM friendships WHERE uid_a=$1 OR uid_b=$1', [uid]);
-  await pool.query('DELETE FROM profiles WHERE id=$1', [uid]);
+  await pool.query('DELETE FROM friend_presence WHERE uid=$1', [uid]);
+  await pool.query('DELETE FROM players WHERE id=$1', [uid]);
   const res = await pool.query('DELETE FROM accounts WHERE uid=$1', [uid]);
   return (res.rowCount ?? 0) > 0;
 }
