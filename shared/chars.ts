@@ -265,7 +265,7 @@ export const survivorRoastReplyLine = (hunterName: string, lang: Lang, idx = 0):
 
 export const CHAT: LineId[] = ['here', 'danger', 'hide', 'hello'];
 export const TIPS = [
-  'Sprinting makes noise. Walk when the hunter is near.', 'A heartbeat means danger.', 'Stand still and hold Use to repair or rescue.',
+  'Hold C or the Crouch button to move slowly and hide your footsteps during Echoing Footsteps.', 'Sprinting makes noise. Walk when the hunter is near.', 'A heartbeat means danger.', 'Stand still and hold Use to repair or rescue.',
   'Furniture can be jumped over.', 'Hunters cannot see inside a wardrobe, but they can search it.', 'A third capture is final.',
   'Repairing generators brings light back to the map.', 'Rescued survivors get brief protection and a burst of speed.',
 ];

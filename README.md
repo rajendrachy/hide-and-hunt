@@ -25,7 +25,7 @@ The login token is saved in this device's browser storage and does not expire au
 - Hunter: catch survivors, search wardrobes, set traps. A third capture eliminates a survivor.
 - Blackouts cut visibility now and then. In the final minute the hunter gets faster.
 - A heartbeat and red edges mean the hunter is near.
-- Desktop: WASD, click view (or drag / arrows) to look, Shift sprint, Space jump, E use, Q ability, T trap.
+- Desktop: WASD, click view (or drag / arrows) to look, Shift sprint, hold C to crouch quietly, Space jump, E use, Q ability, T trap. Mobile: hold the Crouch button.
 
 ## Minecraft Survival
 Choose **Minecraft Survival** in map voting to start a separate, cooperative voxel-survival mode; the original Wildwood Survival map is unchanged. Each match gets a seeded, expanding grassland and forest, starts at daylight, and includes health and hunger, berry foraging, block mining and placing, and a block hotbar. Hunger drains slowly over one in-game day (three meals); gather berries to refill it. Gather wood and stone by mining, then use the crafting table to make a pickaxe, axe, or shovel. Tap **Blocks & Tools** to open or hide the inventory panel.
@@ -44,6 +44,6 @@ Characters speak with the phone's text-to-speech. Survivors have a Talk button. 
 
 ## Not done yet
 - Testing on real 2, 3 and 4 GB Android phones (frame rate, heat, memory, install).
-- Achievements, crouch, decoy, flash and flashlight.
+- Decoy and flashlight.
 - Recorded sound effects and music (current sounds are synthesised).
-- Realistic character models (current ones are built from simple shapes).
+- Higher-detail character art (current models are procedural and detailed, but not photorealistic; test performance on real devices).

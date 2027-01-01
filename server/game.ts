@@ -74,7 +74,7 @@ export function clearLine(a: Pt, b: Pt, walls = MAPS.mansion.walls) {
   }
   return true;
 }
-const idle = (): Input => ({ mx: 0, mz: 0, sprint: false, yaw: 0, seq: 0, use: false });
+const idle = (): Input => ({ mx: 0, mz: 0, sprint: false, crouch: false, yaw: 0, seq: 0, use: false });
 
 export class Game {
   players = new Map<string, Player>();
@@ -294,7 +294,11 @@ export class Game {
     const n = (v: unknown) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v as number)) : 0);
     const use = !!m.use;
     if (use && !p.input.use) p.usePressed = true;
-    p.input = { mx: n(m.mx), mz: n(m.mz), sprint: !!m.sprint, use, seq: Number(m.seq) || 0, yaw: Number.isFinite(m.yaw) ? m.yaw : 0 };
+    p.input = {
+      mx: n(m.mx), mz: n(m.mz), sprint: !!m.sprint,
+      crouch: !!m.crouch && p.role === 'survivor' && this.map.mode !== 'survival',
+      use, seq: Number(m.seq) || 0, yaw: Number.isFinite(m.yaw) ? m.yaw : 0,
+    };
   }
 
   action(id: string, kind: string) {
@@ -697,7 +701,7 @@ export class Game {
         if (this.eventNoiseClock <= 0) {
           this.eventNoiseClock = 2;
           for (const p of this.players.values()) {
-            if (p.role === 'survivor' && p.status === 'active') this.noise(p);
+            if (p.role === 'survivor' && p.status === 'active' && !p.input.crouch) this.noise(p);
           }
         }
       } else {
@@ -768,8 +772,9 @@ export class Game {
       const hunter = p.role === 'hunter';
       const frozen = (hunter && this.phase === 'prep') || p.rooted > 0;
       const moving = !frozen && Math.hypot(p.input.mx, p.input.mz) > 0.1;
+      const crouching = !hunter && this.map.mode !== 'survival' && p.input.crouch && p.status === 'active' && !frozen;
       const adrenaline = p.char === 'runner' && !hunter && p.abilityLeft > 0;
-      const sprinting = moving && p.input.sprint && (adrenaline || !p.tired);
+      const sprinting = moving && !crouching && p.input.sprint && (adrenaline || !p.tired);
       const drain = hunter ? 24 : 15;
       const regen = hunter ? 12 : 18;
       if (sprinting && !adrenaline) p.stamina -= drain * dt; else if (!sprinting) p.stamina += regen * dt;
@@ -780,7 +785,7 @@ export class Game {
       const rescueHaste = !hunter && p.invuln > CFG.rescueInvuln - 1.5 ? CFG.rescueHaste : 0;
       const walkSpd = p.ai ? 3.3 : hunter ? CFG.hunterWalk : CFG.walk;
       const sprintSpd = p.ai ? 4.9 : hunter ? CFG.hunterSprint : CFG.sprint;
-      const speed = frozen ? 0 : sprinting
+      const speed = frozen ? 0 : crouching ? CFG.crouch : sprinting
         ? sprintSpd + (adrenaline ? 1 : 0) + rescueHaste
         : walkSpd + rescueHaste;
       const boost = hunter && (this.frenzy || this.event === 'hunter-rush') ? CFG.frenzyBoost : 0;
@@ -1181,6 +1186,7 @@ export class Game {
         attackCd: me.attackCd > 0, prompt: me.prompt, progress: me.progress, cooldown: Math.ceil(me.cooldown), ability: me.abilityLeft > 0, abilityLeft: Math.ceil(me.abilityLeft),
         trapCd: Math.ceil(me.trapCd), trapsLeft: hunter ? Math.max(0, CFG.maxTraps - this.traps.filter(t => t.owner === id).length) : 0,
         rooted: me.rooted > 0, invuln: me.invuln > 0, haste: me.role === 'survivor' && me.invuln > CFG.rescueInvuln - 1.5,
+        crouching: me.input.crouch && me.role === 'survivor' && this.map.mode !== 'survival' && me.status === 'active',
         item: me.item, flares: me.flares, materials: { ...me.materials },
         workshopOpen: playing && !hunter && me.status === 'active' && this.near(me, this.map.workshop.station, 3.2),
         health: Math.ceil(me.health), hunger: Math.ceil(me.hunger), survivalInventory: { ...me.survivalInventory }, cityCoins: me.cityCoins,
@@ -1199,6 +1205,7 @@ export class Game {
           radarPos: hunter && this.map.mode !== 'survival' && playing && p.id !== id && p.status === 'hidden'
             ? [+p.x.toFixed(2), +p.z.toFixed(2), +p.y.toFixed(2)] : null,
           rescued: p.rescued, repaired: p.repaired, caught: p.caught, hit: p.attackCd > 1,
+          crouching: p.input.crouch && p.role === 'survivor' && this.map.mode !== 'survival' && p.status === 'active',
         };
       }),
       keys: hunter ? [] : this.keys.filter(k => !k.taken).map(k => [k.x, k.z]),

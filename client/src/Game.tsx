@@ -22,7 +22,7 @@ const useOrientation = () => {
 export default function GameScreen({ room, view, viewRef, settings, setSettings, editing, doneEditing, onPause, onExit, micOn, toggleMic }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const ctl = useRef<Controls>({ jx: 0, jy: 0, sprint: false, use: false, yaw: 0, pitch: 0, turn: 0 });
+  const ctl = useRef<Controls>({ jx: 0, jy: 0, sprint: false, crouch: false, use: false, yaw: 0, pitch: 0, turn: 0 });
   const scene = useRef<ReturnType<typeof createScene>>(undefined);
   const set = useRef(settings); set.current = settings;
   const pointers = useRef(new Map<number, { kind: 'stick' | 'look'; x: number; y: number }>());
@@ -290,7 +290,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
       const c = ctl.current;
       c.jx = +down.has('KeyD') - +down.has('KeyA'); c.jy = +down.has('KeyW') - +down.has('KeyS');
       c.turn = +down.has('ArrowLeft') - +down.has('ArrowRight');
-      c.sprint = down.has('ShiftLeft') || down.has('ShiftRight'); c.use = down.has('KeyE');
+      c.sprint = down.has('ShiftLeft') || down.has('ShiftRight'); c.crouch = down.has('KeyC'); c.use = down.has('KeyE');
       if (on && !e.repeat) {
         if (e.code === 'Space') tap.current.jump();
         const voxelSlot = /^Digit([1-5])$/.exec(e.code);
@@ -319,7 +319,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
     };
     const release = () => {
       down.clear(); pointers.current.clear();
-      Object.assign(ctl.current, { jx: 0, jy: 0, use: false, sprint: false, turn: 0 });
+      Object.assign(ctl.current, { jx: 0, jy: 0, use: false, sprint: false, crouch: false, turn: 0 });
       setKnob({ x: 0, y: 0 });
     };
     addEventListener('keydown', keys); addEventListener('keyup', keys); addEventListener('blur', release); addEventListener('resize', release);
@@ -1085,6 +1085,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
           <div className="hotbar">
             <div className={`slot ${me.prompt ? 'on' : ''}`}><kbd>{hunter ? 'K' : 'E'}</kbd><span>{hunter ? (me.attackCd ? 'Wait' : 'Kill') : me.status === 'hidden' ? 'Leave' : survival ? me.prompt.toLowerCase().includes('bandit') ? 'Attack' : 'Interact' : me.prompt.startsWith('Hold to ') ? 'Hold' : 'Use'}</span></div>
             <div className={`slot ${ctl.current.sprint ? 'on' : ''}`}><kbd>Shift</kbd><span>Run Fast</span></div>
+            {!hunter && !survival && <div className={`slot ${me.crouching ? 'on' : ''}`}><kbd>C</kbd><span>Crouch</span></div>}
             <div className="slot"><kbd>Space</kbd><span>Jump</span></div>
             <div className={`slot ${me.ability ? 'on' : me.cooldown ? 'cd' : ''}`}>
               <kbd>Q</kbd><span>{abilityButtonLabel}</span>
@@ -1162,6 +1163,7 @@ export default function GameScreen({ room, view, viewRef, settings, setSettings,
         <div className="stick" style={{ width: settings.stick, height: settings.stick }}><b style={{ transform: `translate(${knob.x}px,${knob.y}px)` }} /></div>
         {button('use', hunter ? (me.attackCd ? 'Wait' : 'KILL') : me.status === 'hidden' ? 'Leave' : survival ? me.prompt.toLowerCase().includes('bandit') ? 'Attack' : 'Interact' : me.prompt.startsWith('Hold to ') ? 'HOLD' : 'Use / Hide', () => { if (hunter) tap.current.doKill(); else ctl.current.use = true; }, () => { ctl.current.use = false; }, me.prompt ? 'ready' : '')}
         {button('sprint', 'Run Fast', () => { ctl.current.sprint = true; }, () => { ctl.current.sprint = false; })}
+        {!hunter && !survival && me.status === 'active' && button('crouch', 'Crouch', () => { ctl.current.crouch = true; }, () => { ctl.current.crouch = false; }, me.crouching ? 'ready' : '')}
         {button('jump', 'Jump', () => tap.current.jump())}
         {button('ability', abilityButtonLabel, () => tap.current.useAbility(), undefined, me.ability ? 'ready' : '')}
         {!hunter && !survival && button('flare', me.flares > 0 ? 'Flash Stun' : '0', () => tap.current.popFlare(), undefined, me.flares > 0 ? 'ready' : '')}

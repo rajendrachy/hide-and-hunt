@@ -503,6 +503,23 @@ for (const mapId of ['wildwood', 'kathmandu'] as const) {
   assert.equal(s.captures, 1, 'hunter Kill button hits survivor');
   assert.equal(g.view(s.id).me.lives, 3, 'still 3 lives after 1 hit');
 }
+// crouching trades speed for concealment during echoing footsteps
+{
+  const { g, hunters: [h], survivors: [s] } = match(2);
+  put(s, { x: -30, z: 10 });
+  g.event = 'echoing-footsteps';
+  g.noises = [];
+  const startX = s.x;
+  g.setInput(h.id, { crouch: true });
+  assert.equal(h.input.crouch, false, 'hunters cannot crouch');
+  g.setInput(s.id, { mx: 1, sprint: true, crouch: true });
+  run(g, 0.2);
+  const moved = s.x - startX;
+  assert.ok(moved > 0, 'crouched survivors can move');
+  assert.ok(moved <= CFG.crouch * 0.2 + 0.05, 'crouching is slower and prevents sprinting');
+  assert.ok(!g.noises.some(n => Math.hypot(n.x - s.x, n.z - s.z) < 1), 'crouching avoids echoing-footstep reveals');
+  console.log('crouch: passed');
+}
 // auto-catch key, stick defense, bell distraction, workPct, and escape outside
 {
   const { g, hunters: [h], survivors: [s] } = match(2);

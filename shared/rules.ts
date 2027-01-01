@@ -4,7 +4,7 @@ import { voxelFloorAt } from './voxel';
 export const R = 0.4;
 export const CFG = {
   prep: 60, survivalPrep: 10, match: 480, survivalMatch: 1800, results: 20, capture: 45, rescue: 4, repair: 14,
-  keysNeeded: 3, walk: 3.9, sprint: 6.6, hunterWalk: 3.8, hunterSprint: 5.4,
+  keysNeeded: 3, walk: 3.9, crouch: 1.75, sprint: 6.6, hunterWalk: 3.8, hunterSprint: 5.4,
   maxPlayers: 10, reconnect: 300, maxTraps: 3,
   blackout: 8, frenzy: 60, frenzyBoost: 0.5,
   rescueInvuln: 2.0, rescueHaste: 0.8, catchChance: 1.0, maxHits: 6,
@@ -12,7 +12,7 @@ export const CFG = {
 export const SURVIVAL_TIME_OPTIONS = [15, 30, 45, 60].map(minutes => minutes * 60) as readonly number[];
 export { CHARS } from './chars';
 export type Move = { x: number; z: number; y: number; vy: number };
-export type Input = { mx: number; mz: number; sprint: boolean; yaw: number; seq: number; use: boolean };
+export type Input = { mx: number; mz: number; sprint: boolean; crouch: boolean; yaw: number; seq: number; use: boolean };
 
 export const westGate: Box = { x: -28, z: 0, w: 0.5, d: 6, h: 4 };
 

@@ -257,5 +257,5 @@ export function stepAiHunter(
   // Patrol at walking pace; sprint during active chase/frenzy (leaving room for player jukes & hiding)
   const sprint = (brain.chasing || state.frenzy) && !ai.tired && ai.stamina > 25;
 
-  ai.input = { mx, mz, sprint, use: false, yaw, seq: 0 };
+  ai.input = { mx, mz, sprint, crouch: false, use: false, yaw, seq: 0 };
 }

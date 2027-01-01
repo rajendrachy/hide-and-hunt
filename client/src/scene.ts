@@ -9,7 +9,7 @@ import type { VoxelBlock, VoxelCell } from '../../shared/voxel';
 import type { View } from '../../server/game';
 import type { Quality } from './settings';
 
-export type Controls = { jx: number; jy: number; sprint: boolean; use: boolean; yaw: number; pitch: number; turn?: number };
+export type Controls = { jx: number; jy: number; sprint: boolean; crouch: boolean; use: boolean; yaw: number; pitch: number; turn?: number };
 const PRESET = { low: { scale: 0.6, cap: 30, far: 17 }, balanced: { scale: 0.78, cap: 60, far: 24 }, high: { scale: 1, cap: 60, far: 34 } };
 const VOXEL_RENDER_RADIUS = 2;
 type VoxelView = NonNullable<View['voxel']>;
@@ -1006,7 +1006,7 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
   };
   const makeThreatTag = (health: number) => makeRoleTag('BANDIT', 'hunter', `${Math.ceil(health)} HP · HOSTILE`);
 
-  function syncAvatars(v: View, dt: number, self: { x: number; z: number; y: number; yaw: number; speed: number } | null) {
+  function syncAvatars(v: View, dt: number, self: { x: number; z: number; y: number; yaw: number; speed: number; crouching: boolean } | null) {
     const seen = new Set<string>();
     for (const p of v.players) {
       const mine = p.id === v.me.id;
@@ -1030,8 +1030,9 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
       root.position.lerp(a.to, k); // interpolate towards the latest server position
       root.rotation.y += Math.atan2(Math.sin(a.yaw - root.rotation.y), Math.cos(a.yaw - root.rotation.y)) * Math.min(1, dt * 12);
       const speed = mine ? self!.speed : Math.hypot(root.position.x - before.x, root.position.z - before.z) / Math.max(dt, 0.001);
-      animate(a.rig, dt, speed, { down: p.status === 'captured', hit: p.hit, hunter: p.role === 'hunter' });
-      const headH = p.status === 'captured' ? 1.55 : p.role === 'hunter' ? 2.45 : 2.15;
+      const crouching = mine ? self!.crouching : p.crouching;
+      animate(a.rig, dt, speed, { down: p.status === 'captured', hit: p.hit, hunter: p.role === 'hunter', crouching });
+      const headH = p.status === 'captured' ? 1.55 : p.role === 'hunter' ? 2.45 : crouching ? 1.65 : 2.15;
       a.tag.position.set(root.position.x, root.position.y + headH, root.position.z);
       const localX = self?.x ?? v.me.x, localZ = self?.z ?? v.me.z;
       a.tag.visible = root.visible && !mine && Math.hypot(x - localX, z - localZ) < 3.2;
@@ -1162,10 +1163,11 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     const hunter = m.role === 'hunter';
     const myChar = v.players.find(p => p.id === m.id)?.char;
     const adrenaline = myChar === 'runner' && !hunter && m.ability;
-    const sprint = controls.sprint && (adrenaline || !m.tired);
+    const crouching = controls.crouch && !hunter && !survivalMode && m.status === 'active';
+    const sprint = !crouching && controls.sprint && (adrenaline || !m.tired);
     if (m.status === 'active' && !rooted) {
       const rescueHaste = !hunter && m.haste ? CFG.rescueHaste : 0;
-      let speed = sprint
+      let speed = crouching ? CFG.crouch : sprint
         ? (hunter ? CFG.hunterSprint : CFG.sprint) + (adrenaline ? 1 : 0) + rescueHaste
         : (hunter ? CFG.hunterWalk : CFG.walk) + rescueHaste;
       if (hunter && (v.frenzy || v.event === 'hunter-rush')) speed += CFG.frenzyBoost;
@@ -1174,13 +1176,13 @@ export function createScene(canvas: HTMLCanvasElement, controls: Controls, getVi
     sendClock += dt;
     if (sendClock >= 0.05) {
       sendClock = 0; seq++;
-      send({ mx, mz, sprint: controls.sprint, use: controls.use, yaw: controls.yaw, seq });
+      send({ mx, mz, sprint: controls.sprint, crouch: controls.crouch, use: controls.use, yaw: controls.yaw, seq });
       history.set(seq, { x: me.x, z: me.z }); history.delete(seq - 60);
     }
 
     const moved = Math.hypot(me.x - from.x, me.z - from.z) / Math.max(dt, 0.001);
     if (Math.hypot(mx, mz) > 0.2) facing = Math.atan2(-mx, -mz);
-    syncAvatars(v, dt, spectating || m.status === 'hidden' ? null : { x: me.x, z: me.z, y: me.y, yaw: facing, speed: moved });
+    syncAvatars(v, dt, spectating || m.status === 'hidden' ? null : { x: me.x, z: me.z, y: me.y, yaw: facing, speed: moved, crouching });
 
     const repaired = v.gens.filter(g => g >= 1).length;
     hemi.intensity = survivalMode ? 1.25 : v.blackout ? 0.55 : 0.85 + repaired * 0.24;
